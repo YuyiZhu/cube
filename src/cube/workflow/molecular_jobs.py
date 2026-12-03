@@ -6,6 +6,7 @@ from dataclasses import asdict
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -145,11 +146,15 @@ def _calculate(kind, item, settings, resume):
     return _pair(item, settings, resume)
 
 
-def _run_batch(kind, items, settings, resume):
+def _run_batch(kind, items, settings, resume, *, slurm=None, context=None):
     if not items:
         return []
     use_gpu = settings["qc-engine"] == "gpu-pyscf"
     count = molecular_workers(settings)
+    base_request = dict(kind=kind, settings=settings, resume=resume, context=context)
+    if slurm is not None:
+        from .slurm import run_batch
+        return run_batch(slurm, dict(base_request, items=items), count)
     if not use_gpu and count == 1:
         return [_calculate(kind, item, settings, resume) for item in items]
     from cube.dos.resources import available_cpus, gpu_tokens
@@ -179,10 +184,8 @@ def _run_batch(kind, items, settings, resume):
             )
             dest = Path(tmp) / f"{rank}.json"
             request = dict(
-                kind=kind,
+                **base_request,
                 items=items[rank::workers],
-                settings=settings,
-                resume=resume,
                 cpus=cpus[rank * int(threads) : (rank + 1) * int(threads)],
             )
             proc = subprocess.run(
@@ -207,7 +210,7 @@ def _run_batch(kind, items, settings, resume):
         return results
 
 
-def monomer_points(records, settings, directory, cache, resume, data=None):
+def monomer_points(records, settings, directory, cache, resume, data=None, *, slurm=None):
     from .runner import _atoms
 
     keys = {}
@@ -230,16 +233,16 @@ def monomer_points(records, settings, directory, cache, resume, data=None):
             pending.append(item)
     if embedded:
         return {item["id"]: result for item, result in
-                zip(pending, _run_batch("monomer", pending, settings, resume), strict=True)}
+                zip(pending, _run_batch("monomer", pending, settings, resume, slurm=slurm), strict=True)}
     for item, result in zip(
-        pending, _run_batch("monomer", pending, settings, resume), strict=True
+        pending, _run_batch("monomer", pending, settings, resume, slurm=slurm), strict=True
     ):
         cache[keys[item["id"]]] = result
     return {mol: cache[key] for mol, key in keys.items()}
 
 
 def dimer_points(
-    data, pairs, settings, mono_settings, cache, control_path, control_sha256, resume
+    data, pairs, settings, mono_settings, cache, control_path, control_sha256, resume, *, slurm=None
 ):
     from .runner import _atoms
 
@@ -259,7 +262,7 @@ def dimer_points(
         mono_settings = dict(settings, **{"use-qmmm":False})
         mono_dir = directory / "vacuum-monomers"
     points = {} if embedded or pod_only else monomer_points(
-        [monomers[m] for m in needed], mono_settings, mono_dir, cache, resume
+        [monomers[m] for m in needed], mono_settings, mono_dir, cache, resume, slurm=slurm
     )
     checkpoints = {
         m: {k: r[k] for k in ("checkpoint", "checkpoint_sha256")}
@@ -297,7 +300,7 @@ def dimer_points(
                 control_sha256=control_sha256,
             )
         )
-    results = _run_batch("dimer", items, settings, resume)
+    results = _run_batch("dimer", items, settings, resume, slurm=slurm)
     outputs = {
         item["id"]: outcome for item, (outcome, _) in zip(items, results, strict=True)
     }
@@ -331,33 +334,41 @@ def dimer_points(
     }
 
 
+def execute_request(request):
+    if hasattr(os, "sched_setaffinity"):
+        os.sched_setaffinity(0, request["cpus"])
+    device = None
+    if request["settings"]["qc-engine"] == "gpu-pyscf":
+        import cupy
+
+        if cupy.cuda.runtime.getDeviceCount() != 1:
+            raise ValueError("expected exactly one GPU visible to this worker")
+        pci = cupy.cuda.Device(0).pci_bus_id
+        device = {
+            "visible_device": os.environ["CUDA_VISIBLE_DEVICES"],
+            "node": os.environ.get("SLURMD_NODENAME") or socket.gethostname(),
+            "pci_bus_id": pci.decode() if isinstance(pci, bytes) else str(pci),
+        }
+    if request["kind"] == "reorganization":
+        from .reorganization_task import reorganization_shard
+        results = reorganization_shard(request)
+    else:
+        results = [_calculate(request["kind"], item, request["settings"], request["resume"])
+                   for item in request["items"]]
+    for entry in results:
+        record = entry[0] if request["kind"] == "dimer" else entry
+        record["worker_cpus"] = request["cpus"]
+        record["worker_node"] = os.environ.get("SLURMD_NODENAME") or socket.gethostname()
+        if device is not None:
+            record["worker_gpu"] = device
+    return results, device
+
+
 def main():
     destination = Path(sys.argv[1])
     try:
         request = json.load(sys.stdin)
-        if hasattr(os, "sched_setaffinity"):
-            os.sched_setaffinity(0, request["cpus"])
-        device = None
-        if request["settings"]["qc-engine"] == "gpu-pyscf":
-            import cupy
-
-            if cupy.cuda.runtime.getDeviceCount() != 1:
-                raise ValueError("expected exactly one GPU visible to this worker")
-            pci = cupy.cuda.Device(0).pci_bus_id
-            device = {
-                "visible_device": os.environ["CUDA_VISIBLE_DEVICES"],
-                "pci_bus_id": pci.decode() if isinstance(pci, bytes) else str(pci),
-            }
-        results = []
-        for item in request["items"]:
-            entry = _calculate(
-                request["kind"], item, request["settings"], request["resume"]
-            )
-            record = entry if request["kind"] == "monomer" else entry[0]
-            record["worker_cpus"] = request["cpus"]
-            if device is not None:
-                record["worker_gpu"] = device
-            results.append(entry)
+        results, _ = execute_request(request)
         write_result(destination, results)
     except Exception as exc:
         destination.write_text(f"{type(exc).__name__}: {exc}")

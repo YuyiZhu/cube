@@ -38,12 +38,13 @@ do = 0                         # 1 开启电子态密度计算，按 $dos 的数
 dos = 1                        # 此主入口需要的求解子模块；开启主入口时应保留 1。
 $end
 
-# Linux 单节点的工作流总预算。整段可省略；各模块依次运行，可复用同一批资源。
+# Linux 工作流的资源预算。整段可省略；各模块依次运行，可复用同一批资源。
 $device_source
 # 源码：src/cube/workflow/resources.py::allocations 汇总各模块需求，src/cube/workflow/resources.py::launch 按作业预算启动并监控工作流。
-total_cpu = 64                 # 整个作业最多使用的逻辑 CPU 数。运行时与 Slurm 分配、进程实际 CPU 亲和性取交集。
+# executor = local             # local 在当前节点运行；slurm 在已有 sbatch/salloc 作业内将 GPU 量化任务分发到多个节点，每个进程一张卡。源码 src/cube/workflow/slurm.py。
+total_cpu = 64                 # 并发逻辑 CPU 总预算；local 按当前亲和性限制，slurm 由作业步给每个任务分配 threads 个 CPU。
 total_gpu = 8                  # 允许同时使用的 GPU 上限。0 表示纯 CPU；模块分别用 gpu-count 选卡数，遵从 Slurm 的可见设备顺序。
-total_mem = 256GB              # 全部工作进程合计的主机内存预算。支持 GB、GiB 等；1 GB = 1000 MB。显存单独由 GPU 管理。
+total_mem = 256GB              # 并发任务的主机内存总预算。跨节点按实际进程和 CPU 数量换算为 Slurm 作业步内存上限。支持 GB、GiB 等；1 GB = 1000 MB。显存单独由 GPU 管理。
 $end
 
 # 子模块 do 有三种写法：省略时服从主入口；1 独立请求执行；0 明确禁用。
@@ -144,6 +145,7 @@ qc-engine = gpu-pyscf           # SCF 后端。gpu-pyscf 使用 GPU4PySCF；pysc
 method = b3lyp                 # 电子结构方法。这里用 B3LYP 泛函；hf 表示 Hartree–Fock。
 basis-set = 6-31G(d,p)         # 原子轨道基组，用于展开分子轨道。单体与 dimer 需使用相同基组。
 auxbasis = def2-universal-jkfit # 密度拟合辅助基组，用于近似库仑和交换积分。此处可省略，基态路径默认使用本值。
+# gpu-count = 4                # 同时计算的分子数上限，每个分子的四点法使用一张 GPU。GPU 默认 1；CPU 填 0。
 threads = 4                    # 每个量化任务使用的 CPU 线程数，含 GPU 作业的主机侧工作。默认 4。
 grid-level = 3                 # DFT 数值积分网格级别，非负整数。级别越高网格通常越密，默认 3。
 conv-tol = 1e-10               # SCF 能量收敛阈值，单位 Hartree。值越小要求越严格。

@@ -26,7 +26,7 @@ ALLOWED = {
     'one-mol': COMMON | {'molecules', 'xyz', 'gpu-count', 'cpu-cores', 'use-qmmm'},
     'two-fragment': COMMON | {'fragment-pairs', 'pair-scope', 'cap-bond-angstrom', 'gpu-count', 'cpu-cores', 'transfer-integrals-method', 'carriers'},
     'two-mol': COMMON | {'dimers', 'gpu-count', 'cpu-cores', 'transfer-integrals-method', 'carriers', 'assume-equivalent', 'use-qmmm'},
-    'reorganization-energy': COMMON | {'molecules', 'xyz', 're-method', 'environment', 'carriers', 'opt-maxsteps',
+    'reorganization-energy': COMMON | {'gpu-count', 'molecules', 'xyz', 're-method', 'environment', 'carriers', 'opt-maxsteps',
                                       'frequency-mode', 'frequency-step-bohr', 'imaginary-step-angstrom', 'imaginary-max-rounds',
                                       'mm-source', 'mm-charges', 'mm-cutoff', 'mm-frozen',
                                       'mm-vdw', 'mm-vdw-file', 'gmx-executable', 'energy-source',
@@ -378,7 +378,7 @@ def load_input(filename='input'):
              'max-cycle': _integer(s.get('max-cycle', '100'), 'max-cycle'),
              'max-memory-mb': _integer(s.get('max-memory-mb', '4000'), 'max-memory-mb'),
              'auxbasis': s.get('auxbasis', 'none' if adapter == 'tda' else 'def2-universal-jkfit')}
-        if name in ('one-mol', 'two-mol', 'two-fragment'):
+        if name in ('one-mol', 'two-mol', 'two-fragment', 'reorganization-energy'):
             gpu_count = _integer(s.get('gpu-count', '1' if engine == 'gpu-pyscf' else '0'), 'gpu-count', 0)
             if (engine == 'gpu-pyscf') != (gpu_count > 0):
                 raise ValueError(f'${name}: gpu-pyscf needs gpu-count >= 1; pyscf needs gpu-count = 0')

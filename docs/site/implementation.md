@@ -13,7 +13,7 @@
 
 ## 作业资源 · `$device_source`
 
-`workflow/resources.py` 根据启用的模块和 `--only` 选项计算各阶段的 CPU、GPU 和主机内存预算。顺序阶段分别校验。运行进程继承 Slurm 的可见 GPU 并限制 Linux CPU 亲和性。启用 `total_mem` 时按进程组采样主机内存。各模块的预算和本次绑定的资源写入 `workflow.json`。单体和二聚体的任务分配、单体检查点复用、汇总顺序由 `workflow/molecular_jobs.py` 实现。控制示例与内存语义见[工作流与资源分配](workflow.md#device-source)。验证见 `tests/test_device_source.py`。
+`workflow/resources.py` 根据启用的模块和 `--only` 选项计算各阶段的 CPU、GPU 和主机内存预算。顺序阶段分别校验。运行进程继承 Slurm 的可见 GPU 并限制 Linux CPU 亲和性。启用 `total_mem` 时按进程组采样主机内存。各模块的预算和本次绑定的资源写入 `workflow.json`。单体和二聚体的任务分配、单体检查点复用、汇总顺序由 `workflow/molecular_jobs.py` 实现。控制示例与内存语义见[工作流与资源分配](workflow.md#device-source)。跨节点模式由 `workflow/slurm.py` 在当前 Slurm 分配中启动进程，`workflow/reorganization_task.py` 按分子合并四点法结果。验证见 `tests/test_device_source.py` 和 `tests/test_slurm.py`。
 
 ## 结构提取与片段
 

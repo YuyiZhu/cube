@@ -155,7 +155,7 @@ def _capped_pair(pair, singles, slices, neighbors, elements, xyz, cell, fixed_le
     return atoms, sizes[0], meta
 
 
-def fragment_points(source, settings, directory, control_path, control_sha256, resume):
+def fragment_points(source, settings, directory, control_path, control_sha256, resume, *, slurm=None):
     """Run the archived fragment contacts for one frame. Each capped pair has one SCF."""
     from cube.dos.checkpoint_pool import output_lock
     from .runner import _select
@@ -232,7 +232,7 @@ def fragment_points(source, settings, directory, control_path, control_sha256, r
                 symbols, positions = zip(*item['atoms'])
                 geometry.write_text(xyz_text(symbols, positions, f'frame{source.frame} {item["id"]}'))
                 geometry.replace(dest / 'capped.xyz')
-        results = _run_batch('dimer', items, settings, resume)
+        results = _run_batch('dimer', items, settings, resume, slurm=slurm)
         columns = [
             'frame',
             'pair',

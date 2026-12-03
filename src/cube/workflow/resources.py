@@ -1,4 +1,4 @@
-"""Resource planning for one Cube process tree on one allocated node."""
+"""Resource planning for Cube workflows and allocated Slurm GPU workers."""
 
 import json
 import os
@@ -11,7 +11,7 @@ import sys
 from cube.dos.resources import available_cpus, gpu_tokens
 
 SECTION = "device_source"
-FIELDS = {"total_cpu", "total_gpu", "total_mem"}
+FIELDS = {"total_cpu", "total_gpu", "total_mem", "executor"}
 THREAD_VARS = (
     "OMP_NUM_THREADS",
     "MKL_NUM_THREADS",
@@ -24,6 +24,11 @@ THREAD_VARS = (
 
 def normalize(raw):
     result = {}
+    if "executor" in raw:
+        executor = raw["executor"].lower()
+        if executor not in ("local", "slurm"):
+            raise ValueError("executor must be local or slurm")
+        result["executor"] = executor
     for key in ("total_cpu", "total_gpu"):
         if key in raw:
             if not re.fullmatch(r"[0-9]+", raw[key]) or (
@@ -79,7 +84,7 @@ def prerequisite_settings(mono, pair):
 
 
 def demand(name, s):
-    if name in ("one-mol", "two-mol", "two-fragment"):
+    if name in ("one-mol", "two-mol", "two-fragment") or (name == "reorganization-energy" and "gpu-count" in s):
         workers = molecular_workers(s)
         cpu = s["threads"] * workers
         if workers < 1 or cpu > s.get("cpu-cores", cpu):
@@ -109,14 +114,22 @@ def demand(name, s):
     return dict(cpu=1, gpu=int(name == "kmc" and s.get("backend") == "gpu"), mem_mb=0)
 
 
-def allocations(sections, tasks):
+def allocations(sections, tasks, *, local_only=False):
     result = {}
+
+    def stage_demand(stage, settings):
+        molecular = stage in ("one-mol", "two-mol", "two-fragment")
+        quantum_reorg = stage == "reorganization-energy" and settings.get("qc-engine") == "gpu-pyscf"
+        if local_only and (molecular or quantum_reorg):
+            return dict(cpu=1, gpu=0, mem_mb=0)
+        return demand(stage, settings)
+
     for name in tasks:
-        needed = demand(name, sections[name])
+        needed = stage_demand(name, sections[name])
         if (name == "two-mol" and "one-mol" in sections
                 and sections[name].get("transfer-integrals-method") != ["pod2"]
                 and not sections[name].get("use-qmmm") and not sections["one-mol"].get("use-qmmm")):
-            sub = demand(
+            sub = stage_demand(
                 "one-mol", prerequisite_settings(sections["one-mol"], sections[name])
             )
             needed = {k: max(v, sub[k]) for k, v in needed.items()}
@@ -206,7 +219,19 @@ def group_memory_bytes(group):
 def launch(control, only, resume, plan):
     from dataclasses import asdict
 
-    info = runtime(control.sections[SECTION], plan["resource_requests"])
+    limits = control.sections[SECTION]
+    rows = plan["resource_requests"]
+    if limits.get("executor") == "slurm":
+        from .slurm import allocation
+        cluster = allocation(control.path.parent)
+        if "total_mem" in limits:
+            cluster["total_mem_mb"] = limits["total_mem"]
+        local = allocations(control.sections, plan["tasks"], local_only=True)
+        info = runtime(limits, local)
+        info.update(slurm=cluster, modules=rows, coordinator_modules=local,
+                    requested_limits=limits)
+    else:
+        info = runtime(limits, rows)
     env = dict(os.environ, CUDA_VISIBLE_DEVICES=",".join(info["gpu_devices"]))
     env.update(dict.fromkeys(THREAD_VARS, str(len(info["cpu_ids"]))))
     env["OMP_THREAD_LIMIT"] = str(len(info["cpu_ids"]))

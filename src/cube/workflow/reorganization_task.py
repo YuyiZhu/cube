@@ -47,7 +47,46 @@ def _environment_cutoff(settings, data, record):
     return value
 
 
-def run_quantum_reorganization(settings, data, records, atoms_of, *, resume=False):
+def parallel_reorganization(settings, data, records, source, control_dir, resume, slurm):
+    from .frame_geometry import ArchiveFrame
+    from .molecular_jobs import _run_batch
+    from .reorganization_csv import write_reorganization_csv, UNITS
+
+    ids = [r['id'] for r in records]
+    if not ids:
+        raise ValueError('no monomers selected for reorganization energy')
+    directory = Path(settings.get('output', data['root']/'reorganization'))
+    context = dict(control_dir=str(control_dir), frame=source.frame if isinstance(source, ArchiveFrame) else None)
+    entries = _run_batch('reorganization', ids, settings, resume, slurm=slurm, context=context)
+    outputs, review = {}, {}
+    for identity, entry in zip(ids, entries, strict=True):
+        destination = review if 'reason' in entry else outputs
+        destination[identity] = entry
+    report = dict(status='partial' if review else 'completed', environment=settings['environment'],
+                  count=len(ids), outputs=outputs)
+    if review:
+        report['needs_review'] = review
+    if not settings.get('adapter'):
+        results = {key: json.loads(Path(entry['output']).read_text()) for key, entry in outputs.items()}
+        report.update(csv=write_reorganization_csv(results, directory, settings['carriers']), csv_units=UNITS)
+    return report
+
+
+def reorganization_shard(request):
+    from .frame_geometry import ArchiveFrame
+    from .runner import _atoms, _load_dataset, _select
+
+    settings, context = request['settings'], request['context']
+    source = (ArchiveFrame(Path(settings['input']), context['frame'])
+              if context['frame'] is not None else None)
+    data = _load_dataset(settings, source, Path(context['control_dir']))
+    records = _select(data['monomers'], request['items'], 'molecules')
+    report = run_quantum_reorganization(settings, data, records, _atoms, resume=request['resume'], publish_csv=False)
+    entries = {**report.get('needs_review', {}), **report['outputs']}
+    return [entries[identity] for identity in request['items']]
+
+
+def run_quantum_reorganization(settings, data, records, atoms_of, *, resume=False, publish_csv=True):
     from .reorganization_csv import write_reorganization_csv, UNITS
     from .minimum_modes import MinimumNeedsReview
     directory = Path(settings.get('output', data['root']/'reorganization'))
@@ -108,11 +147,12 @@ def run_quantum_reorganization(settings, data, records, atoms_of, *, resume=Fals
             item['relaxation_ev'] = result['relaxation_ev']
         else:
             item['reorganization_ev'] = {c: v['reorganization_energy_ev'] for c, v in result['results'].items()}
-            csv_results[identity] = result
-            report['csv'] = write_reorganization_csv(csv_results, directory, settings['carriers'])
-            report['csv_units'] = UNITS
+            if publish_csv:
+                csv_results[identity] = result
+                report['csv'] = write_reorganization_csv(csv_results, directory, settings['carriers'])
+                report['csv_units'] = UNITS
         outputs[identity] = item
-    if report.get('needs_review') and not adapter:
+    if publish_csv and report.get('needs_review') and not adapter:
         report['csv'] = write_reorganization_csv(csv_results, directory, settings['carriers'])
         report['csv_units'] = UNITS
     if not records:

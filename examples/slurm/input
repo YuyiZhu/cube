@@ -1,0 +1,18 @@
+$device_source
+executor = slurm
+total_gpu = 4
+total_cpu = 4
+total_mem = 8GB
+$end
+
+$one-mol
+do = 1
+xyz = h2-1.xyz,h2-2.xyz,h2-3.xyz,h2-4.xyz
+qc-engine = gpu-pyscf
+method = hf
+basis-set = sto-3g
+auxbasis = def2-universal-jkfit
+threads = 1
+gpu-count = 4
+max-memory-mb = 1000
+$end

@@ -109,11 +109,37 @@ $$
 
 同一帧各独立任务按输入顺序轮流分给工作进程。每个 GPU 进程绑定一张可见卡和 `threads` 个逻辑 CPU，单次 SCF 在一个进程内完成。有多少独立任务就最多启动多少进程。缺少的片段检查点先按唯一单体生成，dimer 完成后按原顺序输出 CSV。`workflow.json` 中每个已分发的任务记录 CPU 编号，GPU 任务另记录 CUDA 可见设备与 PCI 地址。两阶段依次执行，8 张卡可以重复使用。
 
-采用 CPU PySCF 时可设 `qc-engine=pyscf`、`gpu-count=0`、`cpu-cores=32`、`threads=4`，每帧可并行 8 个独立分子或分子对。省略 `cpu-cores` 时 CPU 模式每次运行一个任务，GPU 模式按卡数为每个任务预留线程。`$dos` 的 `gdma-thole` 模式沿用 `gpu-count` 和 `cpu-cores`，按位点分卡。重组能、KMC、表面跳跃等也处在整个工作流的资源范围内，分子任务的并行开关适用于 `$one-mol` 与 `$two-mol`。
+采用 CPU PySCF 时可设 `qc-engine=pyscf`、`gpu-count=0`、`cpu-cores=32`、`threads=4`，每帧可并行 8 个独立分子或分子对。省略 `cpu-cores` 时 CPU 模式每次运行一个任务，GPU 模式按卡数为每个任务预留线程。`$dos` 的 `gdma-thole` 模式沿用 `gpu-count` 和 `cpu-cores`，按位点分卡。重组能、KMC、表面跳跃等也处在整个工作流的资源范围内，`$one-mol`、`$two-mol`、`$two-fragment` 按分子或片段对并行，GPU 四点法按单体并行。
 
 `total_mem` 是主机内存，1 GB = 1000 MB，1 GiB = 2³⁰ 字节。启动前检查同时活跃的量化任务的 `max-memory-mb` 之和；运行中每秒采样工作进程组的比例驻留内存（PSS），超额终止并报错。Python、CUDA 主机侧和 I/O 也需要内存，设置时宜在 SCF 预算之上留出空间。Slurm 的 `--mem` 提供作业级内存分配和集群配置的硬限制。CUDA 显存在每张卡上独立管理。
 
 在 `gpu-sui` 上从 `~/codex` 下的计算目录提交。双卡测试在 sbatch 脚本中使用 `--nodes=1`、`--ntasks=1`、`--cpus-per-task=4`、`--gres=gpu:5090:2` 和 `--mem=16G`，相应模块设 `gpu-count=2`、`threads=2`。在作业内执行 `srun cube input`，Cube 沿用调度器分配的设备。先用 `cube input --plan` 查看各阶段的 `resource_requests`，该命令可在无 GPU 的主机上执行。实际运行还会检查 Slurm 配额和 Linux 可用 CPU。
+
+## 用 Slurm 将同一份 input 分到多个节点
+
+在共享文件系统上放置 Cube、Python 环境、输入和输出。每个节点须能用同一个绝对路径读取这些文件。仓库的 `examples/slurm/` 提供 4 个不同键长的 H₂、完整控制文件和两节点四卡的提交脚本。提交前把脚本中的分区名改为集群实际名称，并在登录节点激活所有计算节点均可使用的 GPU4PySCF 环境。
+
+```bash
+cd examples/slurm
+export PYTHONPATH="$(cd ../../src && pwd)"
+export CUBE_PYTHON="$(command -v python)"
+"$CUBE_PYTHON" -m cube.workflow input --plan
+sbatch run.sbatch
+```
+
+在 `rocky-chem` 上，从登录节点运行 `bash run-alloc.sh`。该脚本用 `salloc` 申请同样的两节点四卡，由登录节点分发轻量控制消息；分子量化在 Slurm 分配的计算节点运行。脚本回显本次结果目录。普通批处理集群可用上面的 `sbatch` 入口。批处理脚本会建立 `run-作业号` 保存本次输入和结果。在自己的 sbatch 脚本中直接运行一次 `cube input`，Cube 会在分子任务开始时创建 `srun` 作业步。使用同规格节点申请，例如每节点两卡、每卡一个任务，并为每个任务预留 `threads` 个 CPU。更长的实际计算需要相应调整 `--time`、`--mem` 和 CPU 配额。
+
+| input 设置 | 两节点示例 |
+|---|---|
+| `$device_source executor = slurm` | 使用当前 Slurm 作业分配的节点 |
+| `total_gpu = 4` | 全作业同时最多用 4 张 GPU |
+| 模块内 `gpu-count = 4` | 最多运行 4 个 GPU 工作进程，每个进程绑定 1 张 GPU |
+| 模块内 `threads = 1` | 每个工作进程申请 1 个 CPU |
+| `total_mem = 8GB` | Cube 校验并行工作进程的内存预算之和。Cube 同时按实际进程数和 threads 将预算换算成 Slurm 作业步的每 CPU 内存上限，向下取整至 MiB；内核强制执行取决于集群 cgroup 配置。 |
+
+`$one-mol` 按单体、`$two-mol` 按二聚体、`$two-fragment` 按片段对、GPU `$reorganization-energy` 按分子分发。一个分子的四点法在一个进程内执行，复用其优化与检查点。用于单体和分子对的 CPU PySCF 作业也能按 `cpu-cores / threads` 分发。DOS、KMC 和其余阶段使用主节点上的已分配资源，安排混合工作流时要为主节点留够 CPU、GPU 和内存。
+
+每批按实际任务数启用进程，循环分配输入条目。主进程按输入顺序汇总，检查每个进程的结果数以及 GPU 的节点名和 PCI 总线地址。可在 `cube-results/workflow.json` 的 `resources.slurm` 查看作业号，在各分子的 `worker_node`、`worker_cpus` 和 `worker_gpu` 核对实际位置。一个进程失败会使该阶段失败；在原结果目录使用 `cube input --resume` 可复用校验通过的检查点。跨节点实现见 `src/cube/workflow/slurm.py`，GPU 与分子计算见 `src/cube/workflow/molecular_jobs.py`。
 
 ## 附录：已有 LAMMPS 输入参考
 

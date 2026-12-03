@@ -101,6 +101,7 @@ def _run_workflow(control, plan, resume, resource_info=None):
     tasks = plan['tasks']
     extraction = control.extraction_name
     sections = control.sections
+    slurm = (resource_info or {}).get('slurm')
     extracted = None
     report = {'schema': 'cube-workflow-1', 'status': 'running', 'control': str(control.path),
               'control_sha256': control.sha256,
@@ -213,13 +214,13 @@ def _run_workflow(control, plan, resume, resource_info=None):
                 if task == 'two-fragment':
                     from .fragment_pairs import fragment_points
                     directory = Path(settings.get('output', data['root'] / 'qc/two-fragment'))
-                    task_result = fragment_points(source, settings, directory, control.path, control.sha256, resume)
+                    task_result = fragment_points(source, settings, directory, control.path, control.sha256, resume, slurm=slurm)
                 elif task in ('one-mol', 'two-mol'):
                     from .molecular_jobs import monomer_points, dimer_points
                     if task == 'one-mol':
                         directory = Path(settings.get('output', data['root']/'qc/one-mol'))
                         records = _select(data['monomers'], settings.get('molecules'), 'molecules')
-                        outputs = monomer_points(records, settings, directory, monomer_cache, resume, data=data)
+                        outputs = monomer_points(records, settings, directory, monomer_cache, resume, data=data, slurm=slurm)
                         task_result = {'status': 'completed', 'count': len(outputs), 'outputs': outputs}
                     else:
                         mono_settings = dict(sections.get('one-mol', settings))
@@ -227,11 +228,16 @@ def _run_workflow(control, plan, resume, resource_info=None):
                             mono_settings['output'] = str(Path(mono_settings['output'])/frame_label)
                         pairs = _select(data['dimers'], settings.get('dimers'), 'dimers')
                         task_result = dimer_points(data, pairs, settings, mono_settings, monomer_cache,
-                                                   control.path, control.sha256, resume)
+                                                   control.path, control.sha256, resume, slurm=slurm)
                 else:
                     from .reorganization_task import run_quantum_reorganization
                     records = _select(data['monomers'], settings.get('molecules'), 'molecules')
-                    task_result = run_quantum_reorganization(settings, data, records, _atoms, resume=resume)
+                    if settings.get('gpu-count', 0) and (slurm or settings['gpu-count'] > 1):
+                        from .reorganization_task import parallel_reorganization
+                        task_result = parallel_reorganization(settings, data, records, source,
+                                                              control.path.parent, resume, slurm)
+                    else:
+                        task_result = run_quantum_reorganization(settings, data, records, _atoms, resume=resume)
                 results[frame_label] = task_result
                 report['tasks'][task] = (task_result if not multi else {
                     'status': ('running' if len(results) < len(sources) else

@@ -26,7 +26,8 @@ from .geometry import normalize_fragment as _atoms, read_xyz as read_xyz
 
 def _versions():
     versions = {}
-    for name in ('numpy', 'pyscf', 'gpu4pyscf-cuda13x', 'cupy-cuda13x', 'cutensor-cu13'):
+    for name in ('numpy', 'pyscf', 'gpu4pyscf-cuda13x', 'cupy-cuda13x', 'cutensor-cu13',
+                 'gpu4pyscf-cuda12x', 'cupy-cuda12x', 'cutensor-cu12'):
         try:
             versions[name] = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
