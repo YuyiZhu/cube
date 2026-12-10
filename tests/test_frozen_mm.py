@@ -183,6 +183,9 @@ $end
             atoms = [('H', (-.4, 0., 0.)), ('F', (.5, 0., 0.))]
             env = read_charges(settings['mm-charges'])
             result = run_single_point(atoms, settings, root/'point', embedding=env)
+            transfer = run_single_point(atoms, settings, root/'transfer', embedding=env, transfer=True)
+            self.assertLessEqual(transfer['orbital_gradient_tolerance_hartree'], 1e-7)
+            _load_checkpoint(Path(transfer['checkpoint']), False, canonicalize_embedded=True)
             self.assertEqual(result['embedding_fingerprint'], env.fingerprint)
             self.assertIsNone(chkfile.load(result['checkpoint'], 'cube_transfer'))
             marker = chkfile.load(result['checkpoint'], 'cube_reorganization')

@@ -110,7 +110,7 @@ carriers = hole,electron       # hole 选空穴通道（占据前沿轨道），
 # dimers = 1_8_img_0_-1_0      # 用归档中的 dimer ID 选对；该例中分子 8 平移 −b。零镜像用 1_8；省略处理全部对。
 # input = ./mol/step20/geometry.h5 # 单独运行时提供含单体和分子对索引的归档或清单，按帧重建 A、B 和 AB 几何。
 # output = results/two-mol     # 省略为各帧目录下的 qc/two-mol；每对写 transfer.json，逐帧汇总 transfer_integrals.csv。
-use-qmmm = false               # true 从 HDF5 读取该分子对的 MM 邻居和电荷。POD2 计算此场中的 AB；DIPRO 的 A/B/AB 共用此场。默认 false 为真空，独立于 one-mol 开关。
+use-qmmm = false               # true 从 HDF5 读取该分子对的 MM 邻居和电荷。POD2 计算此场中的 AB；DIPRO 的 A/B/AB 共用此场。导出嵌入转移积分检查点时，另取 sqrt(conv-tol) 与 1e-7 中较小者作为轨道梯度阈值（Hartree）。默认 false 为真空。
 $end
 
 $two-fragment

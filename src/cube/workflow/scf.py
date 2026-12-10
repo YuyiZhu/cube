@@ -97,8 +97,14 @@ def run_single_point(atoms, settings, prefix, *, resume=False, charge=0, spin=0,
     mf = None
     try:
         mf = make_mean_field(atoms, config, charge=charge, spin=spin, log=log, embedding=embedding)
+        if transfer and embedding is not None:
+            # POD2 validates the occupied/virtual block of the final-density Fock.
+            # The default sqrt(conv_tol) gradient can exceed its 1e-6 Eh bound.
+            mf.conv_tol_grad = min(math.sqrt(config.conv_tol), 1e-7)
         mf.kernel()
         details = scf_record(mf, config.backend)
+        if transfer and embedding is not None:
+            details['orbital_gradient_tolerance_hartree'] = mf.conv_tol_grad
         if embedding is not None:
             embedding.assert_attached(mf)
             details.update(environment='qmmm', mm_frozen=True, embedding_fingerprint=embedding.fingerprint)
