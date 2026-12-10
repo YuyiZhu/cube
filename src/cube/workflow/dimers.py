@@ -136,8 +136,10 @@ def _trajectory(settings):
 
     import MDAnalysis as mda
     from MDAnalysis.exceptions import NoDataError
+    from .gromacs_elements import ensure_elements
     universe = mda.Universe(settings['tpr'], settings['xtc'])
     try:
+        ensure_elements(universe)
         gro = mda.Universe(settings['gro'])
         try:
             if (len(gro.atoms) != len(universe.atoms) or not np.array_equal(gro.atoms.names, universe.atoms.names)

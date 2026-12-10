@@ -54,7 +54,7 @@ $get_dimers_monomers_fragments
 # 源码：src/cube/workflow/dimers.py::extract_dimers_monomers 读取轨迹，src/cube/workflow/fragments.py::bind_types 将片段对应到分子。
 # 源码：src/cube/workflow/neighbors.py::contact_images 判定周期镜像接触，src/cube/workflow/hdf_archive.py::write_archive 写坐标及邻居索引。
 do = 1                         # 独立执行本段，即使主模块全部关闭也会提取。注释此行可改为只由主入口调度。
-tpr = ../anneal_a.tpr          # GROMACS 拓扑文件，提供分子组成、原子顺序、成键和电荷；替换为本体系的 TPR。
+tpr = ../anneal_a.tpr          # GROMACS 拓扑提供分子组成、成键和电荷。缺少原子序数时，须有元素符号式原子名（如 C12、Cl1）且质量与该元素相差不超过 0.1 Da。
 gro = ../anneal_a_fix.gro      # 与 TPR 对应的 GRO 结构，用于核对原子数、原子名及残基顺序。
 xtc = ../anneal_a.xtc          # GROMACS 轨迹。实际提取的坐标、时间及逐帧晶胞取自所选轨迹帧。
 fragment-file = ../core.txt    # 分子内原子从 1 编号。多类型用 $类型名 和 fragment_N 分组；dimer 的 core 取同一分子各片段原子的并集。

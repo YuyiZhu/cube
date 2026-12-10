@@ -156,6 +156,23 @@ class LammpsExtractionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'requires a GROMACS TPR'):
             load_input(self.input)
 
+    def test_gromacs_missing_elements_require_matching_name_and_mass(self):
+        import MDAnalysis as mda
+        from cube.workflow.gromacs_elements import ensure_elements
+        universe = mda.Universe.empty(2)
+        universe.add_TopologyAttr('names', ['C12', 'Cl1'])
+        universe.add_TopologyAttr('masses', [12.01, 35.45])
+        ensure_elements(universe)
+        self.assertEqual(universe.atoms.elements.tolist(), ['C', 'Cl'])
+        # An explicit element takes precedence even with a non-element atom label.
+        universe.atoms.names = ['CA', 'C2']
+        universe.atoms.elements = ['C', '']
+        with self.assertRaisesRegex(ValueError, 'no reliable element'):
+            ensure_elements(universe)
+        universe.atoms.names = ['CA', 'Cl2']
+        ensure_elements(universe)
+        self.assertEqual(universe.atoms.elements.tolist(), ['C', 'Cl'])
+
     @unittest.skipUnless(shutil.which('gmx'), 'GROMACS grompp required for independent reader cross-check')
     def test_identical_gromacs_tpr_gro_xtc(self):
         import MDAnalysis as mda

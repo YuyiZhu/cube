@@ -162,6 +162,8 @@ def load_gromacs_environment(manifest):
     u = mda.Universe(paths['tpr'], paths['xtc'])
     gro = mda.Universe(paths['gro'])
     try:
+        from .gromacs_elements import ensure_elements
+        ensure_elements(u)
         if (len(u.atoms) != len(gro.atoms) or not np.array_equal(u.atoms.names, gro.atoms.names)
                 or not np.array_equal(u.atoms.resindices, gro.atoms.resindices)):
             raise ValueError('GRO/TPR atom ordering differs')

@@ -94,18 +94,32 @@ def parse_gromacs_dumps(parameters, system):
     c12 = [[pairs[i*n+j][1] for j in range(n)] for i in range(n)]
     count = re.search(r'\bnatoms\s*=\s*(\d+)', system)
     atoms = {}
+    names = {}
+    missing_numbers = {}
     for index, body in re.findall(r'atom\[\s*(\d+)\]\s*=\s*\{([^}]+)\}', system):
+        index = int(index)
         fields = dict(re.findall(r'(\w+)\s*=\s*([^,}]+)', body))
         if 'type' not in fields:
+            if 'name' in fields:
+                names[index] = fields['name'].strip().strip('"')
             continue
         if (fields.get('ptype', '').strip() != 'Atom' or fields['type'].strip() != fields.get('typeB', '').strip()
                 or float(fields['q']) != float(fields['qB'])):
             raise ValueError('virtual sites and perturbed A/B atom parameters are unsupported')
-        if int(index) in atoms:
+        if index in atoms:
             raise ValueError('duplicate global atoms in gmx dump -sys')
-        atoms[int(index)] = (int(fields['type']), int(fields['atomnumber']))
+        number = int(fields['atomnumber'])
+        if number <= 0:
+            missing_numbers[index] = fields.get('m')
+        atoms[index] = (int(fields['type']), number)
     if count is None or set(atoms) != set(range(int(count[1]))):
         raise ValueError('gmx dump -sys atom mapping is incomplete')
+    if missing_numbers:
+        from MDAnalysis.guesser.tables import SYMB2Z
+        from .gromacs_elements import element_from_name_mass
+        for index, mass in missing_numbers.items():
+            symbol = element_from_name_mass(names.get(index), mass)
+            atoms[index] = atoms[index][0], SYMB2Z[symbol]
     values = [atoms[i] for i in range(len(atoms))]
     # Validate coefficients/types even before binding to a particular QM molecule.
     LennardJones((0,), tuple(v[0] for v in values), c6, c12, {})

@@ -67,6 +67,12 @@ atom[ 1]={type= 1, typeB= 1, ptype= Atom, q=-0.1, qB=-0.1, atomnumber=1}
         result = parse_gromacs_dumps(parameter, system)
         self.assertEqual(result['types'], [0, 1])
         self.assertEqual(result['c6'], [[.001, .002], [.002, .003]])
+        without_numbers = (system.replace('atomnumber=6', 'm=12.01, atomnumber=-1')
+                           .replace('atomnumber=1', 'm=1.008, atomnumber=-1')
+                           + 'atom[0]={name="C12"}\natom[1]={name="H"}\n')
+        self.assertEqual(parse_gromacs_dumps(parameter, without_numbers), result)
+        with self.assertRaisesRegex(ValueError, 'no reliable element'):
+            parse_gromacs_dumps(parameter, without_numbers.replace('C12', 'Ca'))
         for p, s in ((parameter.replace('reppow = 12', 'reppow = 9'), system),
                      (parameter.replace('functype[2]=LJ_SR', 'functype[2]=BHAM'), system),
                      (parameter, system.replace('typeB= 1', 'typeB= 0')),
