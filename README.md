@@ -5,7 +5,7 @@
 Cube 集成分支为 `feat/cube`。首次使用可执行：
 
 ```bash
-git clone --branch feat/cube https://github.com/Tiny-Cube/cube.git cube
+git clone --branch feat/cube https://github.com/YuyiZhu/cube.git cube
 cd cube
 uv sync --locked --extra dos --extra dynamics --extra workflow --extra transport
 cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$PWD/.venv/bin/python"
