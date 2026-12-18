@@ -153,7 +153,7 @@ assert all(x not in sys.modules for x in ('numpy','pyscf','cupy','MDAnalysis'))
                 with self.assertRaises(ValueError):
                     load_input(self.path)
 
-    def test_transport_enabled_fails_before_importing_or_starting_science(self):
+    def test_missing_transport_solver_input_fails_before_importing_or_starting_science(self):
         # Check both the CLI and direct dispatcher, without importing optional packages.
         source = '''import sys
 from cube.workflow.cli import main
@@ -166,7 +166,7 @@ try:
 except (NotImplementedError, ValueError):
     pass
 else:
-    raise AssertionError('enabled unsupported stage must fail')
+    raise AssertionError('an enabled solver with missing settings must fail')
 assert all(x not in sys.modules for x in ('numpy','pyscf','cupy','MDAnalysis'))
 '''
         env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1]/'src'))
@@ -176,7 +176,10 @@ assert all(x not in sys.modules for x in ('numpy','pyscf','cupy','MDAnalysis'))
                                     cwd='/tmp', env=env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('no MD/QC tasks were started', result.stderr)
-            self.assertEqual(json.loads(result.stdout)['unsupported_tasks'], [name] if name == 'exciton' else [])
+            plan = json.loads(result.stdout)
+            self.assertEqual(plan['unsupported_tasks'], [])
+            child = 'exciton-transport' if name == 'exciton' else 'surface-hopping-dynamics'
+            self.assertEqual(plan['entry_points'][name]['missing_required_modules'], [child])
             self.assertFalse((self.root/'mol').exists())
             self.assertFalse((self.root/'cube-results').exists())
 

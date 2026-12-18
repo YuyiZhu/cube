@@ -5,6 +5,18 @@
 #include <regex>
 #include <sstream>
 namespace ukmc {
+inline Count parse_integer(const std::string &s) {
+  static const std::regex syntax("[0-9]+");
+  require(std::regex_match(s, syntax), "expected unsigned decimal integer");
+  return count(std::stoll(s));
+}
+inline double parse_number(const std::string &s) {
+  static const std::regex syntax(
+      R"([+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?)");
+  require(std::regex_match(s, syntax), "expected decimal number");
+  // strtod permits underflow to zero; validation rejects overflow downstream.
+  return std::strtod(s.c_str(), nullptr);
+}
 class Tokens {
   std::istringstream stream_;
 
@@ -20,22 +32,8 @@ public:
     require(bool(stream_ >> token), "truncated KMC1 input");
     return token;
   }
-  Count integer() {
-    const auto s = next();
-    require(std::regex_match(s, std::regex("[0-9]+")),
-            "expected unsigned decimal integer");
-    return count(std::stoll(s));
-  }
-  double number() {
-    const auto s = next();
-    require(
-        std::regex_match(
-            s, std::regex(
-                   R"([+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?)")),
-        "expected decimal number");
-    // strtod permits underflow to zero; validation rejects overflow downstream.
-    return std::strtod(s.c_str(), nullptr);
-  }
+  Count integer() { return parse_integer(next()); }
+  double number() { return parse_number(next()); }
   void finish() {
     std::string extra;
     require(!(stream_ >> extra), "unexpected trailing tokens");

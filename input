@@ -2,7 +2,10 @@
 # 所有相对路径均以该份 input 所在目录为基准，含空格的路径用双引号括起。
 # 每个 $模块名 到 $end 构成一段。行内 # 后是注释；带 # 的参数示范可在对应条件下启用。
 # 从计算目录运行 cube input --plan 查看调度，cube input 执行，cube input --resume 校验并复用已有结果。
-# 发行版的命令名是 cube；在源码仓库根目录也可用 ./cube。examples/ 下的路径在复制模板后需指向原示例。
+# --only 按选中的请求校验输入路径，仍检查所有段的语法。只筛选主入口时也保留独立子模块请求。
+# cube input --check 进一步核对执行依赖。已有 KMC 网络还会检查参数、速率与连通性，需安装 transport。不会启动轨迹、量化或 GPU。
+# 不要将控制文件或数据文件放在工作流报告 workflow.json 的目标路径，路径冲突会在开算前报错。
+# 发行版的命令名是 cube。在源码仓库完成 uv sync 后可用 uv run --no-sync cube。复制模板后请调整 examples/ 路径。
 # 本模板预设由提取子模块独立执行。完整载流子计算只需把 $charge-carrier 内的 do 改为 1。
 # 单独运行其他入口时，注释提取段的 do = 1，再开启目标入口即可；量化阶段可用 --resume 复用同一归档。
 # 每段开头的「源码」路径相对于 Cube 仓库根目录，双冒号后是函数名。
@@ -20,9 +23,10 @@ kmc = 1                        # 1 组装跳跃网络并计算迁移率。需同
 $end
 
 $exciton
-# 源码：src/cube/workflow/calculations.py 中的 register_calculation('exciton', ...) 注册入口，目前可调度结构提取，激子输运求解器待实现。
-do = 0                         # 预留的激子输运入口。当前版本可生成提取数据，尚未接通激子扩散求解器。
-get_dimers_monomers_fragments = 1 # 该入口能请求的共享几何提取模块；单独提取请使用提取段的 do。
+# 源码：src/cube/workflow/calculations.py::route_sections 调度子模块，src/cube/exciton/runner.py::run_control 计算单激子输运。
+do = 0                         # 1 开启独立单激子计算。使用已有激发能转移网络时可以关闭所有其他入口和独立提取。
+get_dimers_monomers_fragments = 0 # 1 同时提取 MD 结构。不会自动从结构或载流子转移积分生成激子跃迁率。
+exciton-transport = 1          # 主入口需要下方同名子模块。输出生存概率、衰变分支、寿命与位移。
 $end
 
 $surface-hopping
@@ -38,10 +42,12 @@ do = 0                         # 1 开启电子态密度计算，按 $dos 的数
 dos = 1                        # 此主入口需要的求解子模块；开启主入口时应保留 1。
 $end
 
-# Linux 工作流的资源预算。整段可省略；各模块依次运行，可复用同一批资源。
+# Linux 工作流的资源预算。省略整段时各模块依次运行。本模板已开启单节点量化并发。
 $device_source
 # 源码：src/cube/workflow/resources.py::allocations 汇总各模块需求，src/cube/workflow/resources.py::launch 按作业预算启动并监控工作流。
 # executor = local             # local 在当前节点运行；slurm 在已有 sbatch/salloc 作业内将 GPU 量化任务分发到多个节点，每个进程一张卡。源码 src/cube/workflow/slurm.py。
+parallel_quantum = 1           # 1 在单节点并发运行已选的 one-mol、two-mol 和量化重组能，CPU、GPU、主机内存预算按三者之和计算。0 或省略为顺序执行。跨节点 executor=slurm 时设为 0。
+# 真空 DIPRO 同时启动 AB 和单体 SCF，单体检查点就绪后再投影。KMC 等待量化组完成。每个并发模块须使用独立输出目录。
 total_cpu = 64                 # 并发逻辑 CPU 总预算；local 按当前亲和性限制，slurm 由作业步给每个任务分配 threads 个 CPU。
 total_gpu = 8                  # 允许同时使用的 GPU 上限。0 表示纯 CPU；模块分别用 gpu-count 选卡数，遵从 Slurm 的可见设备顺序。
 total_mem = 256GB              # 并发任务的主机内存总预算。跨节点按实际进程和 CPU 数量换算为 Slurm 作业步内存上限。支持 GB、GiB 等；1 GB = 1000 MB。显存单独由 GPU 管理。
@@ -49,6 +55,20 @@ $end
 
 # 子模块 do 有三种写法：省略时服从主入口；1 独立请求执行；0 明确禁用。
 # 同一子模块被多个入口请求时只执行一次。主入口显式请求某项时，应避免在子模块中同时写 do = 0。
+
+$polymer
+# 源码：src/cube/polymer/runner.py::run。独立执行 P3HT 三珠子回映射与共轭段划分。先运行此段，再用生成的 extract.input 提取片段。
+do = 0                         # 1 独立执行，0 关闭。输出为几何初猜，不含生产模拟的力场或电荷。
+model = p3ht                   # 头尾规整、两端氢封端的开链。类型 1/2/3 分别为噻吩环、前/后三个侧链碳所在的珠子。
+lammps-data = pack.data        # full 格式，需提供 Bonds 和分子编号。
+lammps-dump = trajectory.dump  # 三维正交周期盒，坐标单位 Å。
+lammps-units = real            # real 或 metal，默认 real。
+lammps-timestep = 4            # real 为 fs，metal 为 ps。dump 已有 ITEM: TIME 时可省略。
+frame = -1                     # 0 起算的单帧索引，-1 为末帧。
+torsion-cutoff = 45            # 相邻环 S–C–C–S 二面角偏离顺式或反式平面严格小于该角度时合并，单位度。
+iterations = 800               # 三阶段几何拟合总步数上限，至少 4。
+output = polymer               # 新目录，含全原子坐标、拓扑、片段编号、二面角和质检报告。
+$end
 
 $get_dimers_monomers_fragments
 # 源码：src/cube/workflow/dimers.py::extract_dimers_monomers 读取轨迹，src/cube/workflow/fragments.py::bind_types 将片段对应到分子。
@@ -92,6 +112,7 @@ $end
 $two-mol
 # 源码：src/cube/workflow/molecular_jobs.py::dimer_points 调度各分子对，src/cube/quantum/checkpoints.py::calculate_from_checkpoints 读取轨道和算符。
 # 源码：src/cube/quantum/transfer.py::_evaluate_transfer 计算 DIPRO 等耦合，src/cube/quantum/pod2.py::project 实现 POD2 投影。
+# --only two-mol 使用 DIPRO 时仍可复用 one-mol 的单点设置和资源，单体从对应 dimer 数据集取得，不要求另给单体文件。
 # do = 1                       # 独立运行 dimer 单点与转移积分。可从已有 HDF5 读取 QM 几何。
 qc-engine = gpu-pyscf           # SCF 后端。gpu-pyscf 使用 GPU4PySCF；pyscf 使用 CPU。运行前安装对应的量化依赖。
 method = b3lyp                 # 电子结构方法。这里用 B3LYP 泛函；hf 表示 Hartree–Fock。
@@ -104,8 +125,15 @@ grid-level = 3                 # DFT 数值积分网格级别，非负整数。�
 conv-tol = 1e-10               # SCF 能量收敛阈值，单位 Hartree。值越小要求越严格。
 max-cycle = 100                # 每次 SCF 的最大迭代次数，默认 100。达到上限时仍须检查是否已收敛。
 max-memory-mb = 24000          # 单个 PySCF 进程的主机内存预算，单位 MB；省略取 4000。GPU 显存由后端管理。
-transfer-integrals-method = DIPRO # 可选 POD2，只计算 AB，分块对角化 AB 的 Fock/重叠矩阵并逐轨道对做 Löwdin 修正。DIPRO 使用 A/B/AB；另支持 ESID、orbital_gmh。多方法以逗号分隔，CSV 取首个。
+transfer-integrals-method = DIPRO # 每次只选一种方法，禁止逗号列举。JSON、CSV 和 KMC 使用同一方法。POD、POD2、POD2L、POD2GS（也接受 POS2GS）单独选用时仅需 AB。
+# A/B/AB 路线可选 DIPRO、ET-FMO（EF-FMO）、FO-DFT、ESD（ESID）、orbital_gmh、orbital_fcd、MOO。ET-FMO 逐对修正位点能和耦合。FO-DFT 用中性片段占据空间构建一次新算符。
+# moo-scale-hole-ev = 1.0      # 仅 MOO 使用。示范值须换成由参考耦合拟合的带符号比例常数，单位 eV。选哪个通道就给哪个参数。
+# moo-scale-electron-ev = 1.0  # 独立拟合电子通道。MOO 输出 V = 比例常数 × 轨道重叠。
+# method-data-dir = ./pairs    # 启用独立数据模式，设置 qc-engine=pyscf、gpu-count=0、use-qmmm=false。按 pairs/frame0000/分子对ID.json 读取，完整几何仍来自本帧，未标帧时目录为 dataset。
+# 数据模式可选 GMH、FCD、CDFT、ALMO、MSDFT2、INDO/S、ZINDO/S、SCC-DFTB、FO-DFTB、DFTB1、DFTB3、MOO、AOM。各自需要的矩阵、原子与参数在 JSON 里给出，见 docs/site/transfer-methods.md。与检查点路线分开运行。
+# 含坐标的输入按本帧 A、B 的原子顺序和镜像给出。两态计算的 fragments 对应两个完整分子，AOM 的中心和锚点须在所属分子内。
 carriers = hole,electron       # hole 选空穴通道（占据前沿轨道），electron 选电子通道（未占据前沿轨道）；可只写一个。
+# 中性闭壳层转移积分检查点（含真空单体和二聚体）使用 min(sqrt(conv-tol),1e-7) 作为轨道梯度阈值，单位 Hartree。
 # assume-equivalent = false    # 默认 false。ESID 需明确假设两个位点等价并通过位点能检查，才用能级差的一半；DIPRO 可省略此项。
 # dimers = 1_8_img_0_-1_0      # 用归档中的 dimer ID 选对；该例中分子 8 平移 −b。零镜像用 1_8；省略处理全部对。
 # input = ./mol/step20/geometry.h5 # 单独运行时提供含单体和分子对索引的归档或清单，按帧重建 A、B 和 AB 几何。
@@ -121,7 +149,7 @@ $two-fragment
 pair-scope = all               # all 处理全部入选对，intra-chain 取同分子同镜像，inter-chain 含不同分子及非零镜像。
 # fragment-pairs = f1_f2,f1_f44 # 可按归档片段 ID 挑选，非零镜像如 f1_f44_img_-1_0_0；每个选中帧均须含指定对。
 # cap-bond-angstrom = 1.09     # 可统一指定新建 X–H 键长（Å），默认取 PySCF 的 X、H 共价半径之和。已有氢保留原坐标。
-transfer-integrals-method = POD2 # 每对只做一次 AB 单点，按两个封端片段的原子轨道子空间进行 POD2 投影。
+transfer-integrals-method = POD2 # 可选 POD、POD2、POD2L、POD2GS。每对只做一次 AB 单点，每次只选一种方法，与 $two-mol 同时运行时须保持一致。POD2GS 保留 A 的轨道。
 carriers = electron            # electron 计算电子通道，hole 计算空穴，逗号可同时启用；省略默认两者。
 qc-engine = gpu-pyscf          # gpu-pyscf 用 GPU4PySCF；CPU 使用 pyscf 并把 gpu-count 设为 0。
 method = b3lyp                 # 封端片段对的 DFT 泛函；hf 表示 Hartree–Fock。
@@ -151,6 +179,7 @@ grid-level = 3                 # DFT 数值积分网格级别，非负整数。�
 conv-tol = 1e-10               # SCF 能量收敛阈值，单位 Hartree。值越小要求越严格。
 max-cycle = 100                # 每次 SCF 的最大迭代次数，默认 100。达到上限时仍须检查是否已收敛。
 max-memory-mb = 24000          # 单个 PySCF 进程的主机内存预算，单位 MB；省略取 4000。GPU 显存由后端管理。
+# GPU4PySCF 1.9.1 开壳层梯度显存不足时，可用 scripts/prepare_gpu_gradient.py 缩小分块，见 docs/cube-input.md。
 re-method = 4-points           # 四点法在 A、B 两态的平衡几何上分别评价两种电子态。另有 vertical-gradient 和 linear-response 数据分析。
 carriers = hole,electron       # 用中性与阳离子/阴离子态计算两种载流子的重组能。显式指定 state-a 与 state-b 时移除此简写。
 opt-maxsteps = 100             # 每次几何优化的最大步数，默认 100；四点法分别优化两个电子态。
@@ -196,36 +225,68 @@ $end
 $kmc
 # 源码：src/cube/transport/runner.py::run_task 调度，src/cube/transport/assembly.py::assemble 组网，src/cube/transport/network.py::prepare_rates 生成抽样用的方向速率。
 # 源码：src/cube/transport/simulation.py::simulate 推进 CPU 轨迹，src/cube/transport/gpu.py::simulate 调用 src/cube/transport/walk.cu 推进 GPU 轨迹。
-# 源码：src/cube/transport/response.py::stationary_response 计算方向速率网络的稳态占据和弱场迁移率。
+# 源码：src/cube/transport/response.py::stationary_response 计算方向速率网络的稳态占据和弱场迁移率。逐位点检查跳跃通量平衡，相对误差超过 1e-8 时最多校正三次，仍超限则报错。
+# 稳态求解还检查锚定矩阵的无穷范数条件数，超过 1e14 时停止。自动组网要求量化任务覆盖选中通道且对应同一快照。
 # do = 1                       # 独立运行 KMC 时启用，并给 input 参数网络或下述三种已计算输入。
 backend = python               # 静态材料网络的 KMC 后端，python 使用 CPU，gpu 使用 GPU 并行模拟各独立轨迹。
+# 两个后端按补偿累加的时钟判断截止时间。恰好落在末时刻的事件计入，极快跳跃可共享同一浮点时间戳。
 carriers = hole,electron       # 分别计算空穴、电子的 Marcus 跳跃与迁移率；可按需要选一个通道。
 temperature = 300              # K，计算 Marcus 跃迁速率和弱场响应的温度，须大于 0。
 electric-field-v-m = 0,0,0     # 笛卡尔均匀输运场 Ex,Ey,Ez，单位 V/m。零向量为零场；有限场下按含周期镜像的位移修正每一跳，输出稳态漂移、割线及微分迁移率。
 duration = 1e-9                # 秒，每条轨迹的物理时长；应长到能覆盖拟合的扩散区间。
+# electron-duration = 1e-6     # 秒。单独覆盖电子的 duration，须启用 electron。省略时沿用 duration。
+# hole-duration = 1e-8         # 秒。单独覆盖空穴的 duration，须启用 hole。省略时沿用 duration。
 trajectories = 128             # 每个静态快照、每个载流子通道的独立轨迹数。增加数量有助于降低统计波动。
 samples = 51                   # 每条轨迹的观测时刻数，最少 5；与 trajectories 的乘积最多为一千万。
 seed = 42                      # 非负整数随机种子；固定输入、种子和后端便于复算。
 max-events = 1000000           # 单条轨迹的最大跳跃次数；提前达到上限会记录为截断并报告 partial。
 fit-start = 0.5                # 从总观测区间的这一比例开始拟合位移协方差；默认 0.5，合法范围 (0,0.9)。
-relative-tolerance = 0.25      # 收敛诊断的相对误差目标，0.25 表示 25%；用于评估统计误差及拟合窗口敏感性。
+relative-tolerance = 0.25      # 统计误差、晚窗拟合差及有解析参照时的扩散张量相对偏差上限。0.25 表示 25%。
+# 有周期输运路径但无扩散信号、两个拟合窗未错开（如 samples=5、fit-start=0.5）均标为 partial。
 trace-trajectories = 3         # 保存详细事件轨迹的条数；0 关闭详细轨迹，仍计算总体统计量。
+# trap-sites = Na1,Na2         # 可选，逗号分隔已有网络位点 ID，区分大小写。所有帧必须存在这些位点，至少保留一个组外位点。
+# 将选中位点作为一组，按全部轨迹统计俘获、释放和实际停留时间，另给稳态参照。不会创建位点、改变速率或改变初始分布。
+# 只在已显式提供离子位点及跳跃通道时统计离子俘获。只有环境点电荷时，请勿填写离子 ID。
+# 源码：src/cube/transport/passage.py::run_capture 从组外另起独立轨迹，首次进入任一陷阱即停。主迁移率轨迹不变。
+# capture-start = outside      # 启用首次俘获实验，须设置 trap-sites。outside 按组外条件稳态注入，site:A 从指定组外位点 A 注入。
+# capture-duration = 2e-11     # 秒，首次俘获观测时限。省略时继承该通道的时长。到时未进入也计入概率分母。
+# capture-trajectories = 4096  # 独立注入次数，默认同 trajectories，范围 1 至 2000000。沿用 samples、seed、backend 和 max-events。
+# 此实验忽略位点不变的自镜像跳跃。达到事件上限且未判定结果则标为 partial，报告概率界限。输出 *_first_capture.csv 和 .npz。
 exact-max-sites = 512          # 位点数不超过此上限时计算有限网络的精确扩散参照，用于检查随机轨迹结果。
 site-energy-model = four-point-adiabatic # G_i≈Eq(Rq)−E0(R0)；dos 读取逐分子位点能（电子 −EA，空穴 +IE），uniform 仅供等能基准。零场 ΔG_ij=G_j−G_i，单位 eV。
 # site-energies = site-energies.csv # 模型 dos 时必填，按 frame、time_ps、mol 匹配 Cube DOS 位点表；电子用 EA_site_eV，空穴用 IE_site_eV。
 pair-reorganization-model = four-point-directional # 默认按 XTP 分别计算正反向重组能和速率，直接用于 KMC；迁移率取稳态漂移对电场的导数。four-point-mean 显式取平均，four-point-equivalent 还要求两向近似相等。
 output = results/charge-carrier # KMC 输出目录，含速率、轨迹统计、扩散和迁移率报告，多帧分开计算。
-# input = examples/charge-carrier/chain.json # 已有网络，与下列三项互斥。方向模型需逐位点四点分量或逐对 forward/reverse 两值；示例链只给一个共用值，运行时注释上面的模型行。
+# --resume 校验 result.json 内容、输入指纹、必需产物清单和文件哈希。模型或实现改变后请更换输出目录。
+# input = examples/charge-carrier/chain.json # 归档自带位点能，需移除 site-energy-model、site-energies 及下列三项。示例链只给共用重组能，还需移除 pair-reorganization-model。
 # manifest = ./mol/step20/geometry.h5 # 提供网络几何。分文件复用已有结果时按单帧运行；多帧由同次工作流逐帧配对。
 # couplings = transfer_integrals.csv # 复用 two-mol 的分子对耦合表，分子 ID、周期镜像需与当前快照对应。
 # reorganization = reorganization-index.json # JSON 对象以单体 ID 为键、该单体重组能 JSON 路径为值；相对路径以索引文件为基准。
+# 组网时核对重组能初始原子与单体构型。旧文件缺少原子记录时仅按 ID 匹配，需自行确认来源。
+# 读取带 content_sha256 的几何 HDF5 时核验存储内容，摘要不符则停止。无内容摘要的旧归档缺少这层校验。
+# 量化输出不可覆盖 KMC 显式引用的参数及索引内的重组能文件。当前快照与耦合表均有 core_min_angstrom 时核对至 0.001 Å。
+# 独立 xyz 或 coordinates 任务的重组能通过上述外部索引传入。网络 ID 用整数或字母、数字、下划线和短横线组成的字符串。
+$end
+
+$exciton-transport
+# 源码：src/cube/exciton/runner.py::run_control 读取有向网络并运行 CPU KMC，src/cube/exciton/reference.py::decay_reference 可选求解小网络最终衰变统计。
+# 已有单帧归档时，用 python -m cube.exciton.from_frame --help 查看均匀模型转换参数。按原 core 阈值补齐相邻晶胞的自身镜像。
+# do = 1                       # 1 独立请求执行，0 禁用，省略时可由 $exciton 调度。
+input = examples/exciton/chain.toml # 指定初始位点、时限（s）、各通道速率（s⁻¹）、有向位移（Å）及显式跳跃率或有效 Förster 半径（Å）。
+output = results/exciton       # 覆盖 TOML 中相对于该文件的输出目录。未全衰变时返回 partial，完整统计留空。
 $end
 
 $surface-hopping-dynamics
 # 源码：src/cube/surface_hopping/runner.py::run_control 读取模型并组织轨迹，src/cube/surface_hopping/engine.py::electronic_step 推进电子振幅并计算跳跃概率。
+# 绝热态须可区分且相邻步身份连续。遇到根跟踪失败时先减小核步长，检查能隙及态空间。
 # do = 1                       # 独立运行表面跳跃；也可由上方 surface-hopping 主入口调度。
+# 原子级 FOB-SH 单载流子示例可改用 examples/surface-hopping/fob-sh.toml，另选独立输出目录。
+# TOML 中 model.type = "fob-sh"，model.file 给出 XYZ、π 轨道与力场参数。initial 选 fragment-site 或 active-state，momenta 与 temperature-k 二选一。
+# backend = cuda                # cpu（默认）或 cuda。支持 FOB-SH、fragment-sites、LVC 和 Tully 1–3。SA-CASSCF 仅 CPU。
+# gpu-count = 1                 # 同一节点并行使用的可见 GPU 数，CUDA 默认 1，不能超过轨迹数。CPU 取 0。
+# batch-size = 32               # 每张卡同时推进的轨迹数上限，CUDA 默认 32。大体系显存不足时调小。CPU 取 1。
 input = examples/surface-hopping/fragment-sites.toml # 读取模型、初态、轨迹数、随机种子、时间步长及输出步频。此例为三片段演示模型，应用到真实材料时需提供其模型参数。
-output = results/surface-hopping # 动力学结果目录；此处路径覆盖模型 TOML 中的输出目录。
+output = results/surface-hopping # 覆盖模型 TOML 的输出目录。片段模型按 output-stride 另存系综布居或净电荷、误差与动力学诊断。
 $end
 
 $dos

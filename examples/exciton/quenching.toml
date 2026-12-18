@@ -1,0 +1,25 @@
+# Synthetic directed pair. The only migration event goes from A to B.
+schema = "cube-exciton-1"
+initial_site = "A"
+duration_s = 2.0e-8
+trajectories = 8192
+samples = 101
+max_events = 10
+seed = 42
+
+[[sites]]
+id = "A"
+radiative_s_1 = 7.5e8
+nonradiative_s_1 = 2.5e8
+
+[[sites]]
+id = "B"
+radiative_s_1 = 0.0
+nonradiative_s_1 = 5.0e8
+quenching_s_1 = 1.5e9
+
+[[hops]]
+source = "A"
+target = "B"
+displacement_angstrom = [15, 20, 0]
+rate_s_1 = 1.0e9

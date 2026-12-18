@@ -21,7 +21,9 @@ import unittest
 
 import numpy as np
 
-from cube.quantum.transfer import SCFConfig, calculate_transfer, read_xyz, METHODS
+from cube.quantum.transfer import SCFConfig, calculate_transfer, read_xyz
+
+METHODS = ("dipro", "frozen_density", "esid", "orbital_gmh")
 
 
 def main():
@@ -87,14 +89,21 @@ def main():
             case_a = benzene if name == 'benzene' else rigid(a) if name == 'rigid_transform' else a
             runs = {}
             for backend in ('cpu', 'gpu'):
-                print(f'{name}: {backend} SCF and four coupling methods', flush=True)
-                runs[backend] = calculate_transfer(case_a, b, config=replace(config, backend=backend),
-                                                   methods=METHODS, assume_equivalent=True,
-                                                   orbital_indices=indices)
-                (args.output/f'{name}-{backend}.json').write_text(json.dumps(runs[backend], indent=2, allow_nan=False)+'\n')
-                assert all(x['converged'] for x in runs[backend]['scf'].values())
-                if backend == 'gpu':
-                    assert runs[backend]['device'] and all(x['class'].startswith('gpu4pyscf.') for x in runs[backend]['scf'].values())
+                for method in METHODS:
+                    print(f'{name}: {backend} {method}', flush=True)
+                    run = calculate_transfer(case_a, b, config=replace(config, backend=backend),
+                                             methods=(method,), assume_equivalent=True, orbital_indices=indices)
+                    (args.output/f'{name}-{backend}-{method}.json').write_text(
+                        json.dumps(run, indent=2, allow_nan=False)+'\n')
+                    assert all(x['converged'] for x in run['scf'].values())
+                    if backend == 'gpu':
+                        assert run['device'] and all(x['class'].startswith('gpu4pyscf.') for x in run['scf'].values())
+                    if method == 'dipro':
+                        runs[backend] = run
+                    else:
+                        for carrier, entry in run['results'].items():
+                            runs[backend]['results'][carrier]['methods'].update(entry['methods'])
+                (args.output/f'{name}-{backend}.json').write_text(json.dumps(runs[backend]['results'], indent=2))
             differences = []
             for fragment in ('fragment_a', 'fragment_b', 'dimer'):
                 differences.append(abs(runs['cpu']['scf'][fragment]['energy_hartree']-runs['gpu']['scf'][fragment]['energy_hartree']))
@@ -136,8 +145,8 @@ def main():
                 close = json.loads((args.output/f'cofacial-{backend}.json').read_text())
                 far = json.loads((args.output/f'separated-{backend}.json').read_text())
                 for carrier in ('hole', 'electron'):
-                    c = close['results'][carrier]['methods']['dipro']['scalar_magnitude_ev']
-                    f = far['results'][carrier]['methods']['dipro']['scalar_magnitude_ev']
+                    c = close[carrier]['methods']['dipro']['scalar_magnitude_ev']
+                    f = far[carrier]['methods']['dipro']['scalar_magnitude_ev']
                     assert f < c/10, (backend, carrier, c, f)
             summary['distance_decay_check'] = True
         if 'cofacial' in summary['cases'] and 'rigid_transform' in summary['cases']:
@@ -146,8 +155,8 @@ def main():
                 transformed = json.loads((args.output/f'rigid_transform-{backend}.json').read_text())
                 for carrier in ('hole', 'electron'):
                     for method in METHODS:
-                        c = close['results'][carrier]['methods'][method]['scalar_magnitude_ev']
-                        r = transformed['results'][carrier]['methods'][method]['scalar_magnitude_ev']
+                        c = close[carrier]['methods'][method]['scalar_magnitude_ev']
+                        r = transformed[carrier]['methods'][method]['scalar_magnitude_ev']
                         np.testing.assert_allclose(c, r, atol=2e-5, rtol=2e-4)
             summary['quantum_rigid_transform_invariance'] = True
         print('GPU frozen-density-only path (no dimer SCF)', flush=True)

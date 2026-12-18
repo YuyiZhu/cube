@@ -1,0 +1,16 @@
+$charge-carrier
+do = 0
+$end
+$exciton
+do = 0
+$end
+$surface-hopping
+do = 1
+surface-hopping-dynamics = 1
+$end
+
+$surface-hopping-dynamics
+do = 1
+input = fob-sh.toml
+output = ../../build/surface-hopping/fob-sh
+$end

@@ -1,0 +1,153 @@
+{
+  "python": "3.12.12",
+  "versions": {
+    "nvidia-cuest-cu12": "0.3.0",
+    "cupy-cuda12x": "13.6.0",
+    "numpy": "2.3.5",
+    "scipy": "1.16.3",
+    "pyscf": "2.12.1"
+  },
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "driver": 12080,
+  "runtime": 12090,
+  "model": "ethene-dimer.xyz RHF/STO-3G",
+  "molecules": {
+    "A": {
+      "nao": 14,
+      "cpu_hartree": -77.07299432709094,
+      "cuest_hartree": -77.07299432709223,
+      "scf_jk_calls": 10,
+      "max_abs_error": {
+        "S": 6.661338147750939e-16,
+        "T": 5.329070518200751e-15,
+        "V": 4.085620730620576e-14,
+        "J": 5.457932293373739e-12,
+        "K": 1.3338801634413255e-12,
+        "total_energy_hartree": 1.2931877790833823e-12
+      }
+    },
+    "B": {
+      "nao": 14,
+      "cpu_hartree": -77.072994327091,
+      "cuest_hartree": -77.07299432709213,
+      "scf_jk_calls": 10,
+      "max_abs_error": {
+        "S": 6.661338147750939e-16,
+        "T": 5.329070518200751e-15,
+        "V": 4.085620730620576e-14,
+        "J": 5.45793227643308e-12,
+        "K": 1.333883849728712e-12,
+        "total_energy_hartree": 1.1368683772161603e-12
+      }
+    },
+    "AB": {
+      "nao": 28,
+      "cpu_hartree": -154.14519749571775,
+      "cuest_hartree": -154.1451974957265,
+      "scf_jk_calls": 11,
+      "max_abs_error": {
+        "S": 9.05547338503343e-14,
+        "T": 2.827935368515666e-12,
+        "V": 1.3345284079202546e-12,
+        "J": 7.11918718421245e-12,
+        "K": 2.7213786779611837e-12,
+        "total_energy_hartree": 8.753886504564434e-12
+      }
+    }
+  },
+  "orbitals": {
+    "HOMO": {
+      "cpu_abs_coupling_ev": 0.25523840920551255,
+      "cuest_abs_coupling_ev": 0.25523840907802153,
+      "coupling_error_ev": 1.2749101774289784e-10,
+      "projected_overlap": -0.011620930772834756,
+      "dS_dz_B_per_bohr": 0.015431526664021459,
+      "gradient_max_abs_error_per_bohr": 2.6427037641552076e-13
+    },
+    "LUMO": {
+      "cpu_abs_coupling_ev": 0.1678499816517954,
+      "cuest_abs_coupling_ev": 0.16784998148478872,
+      "coupling_error_ev": 1.6700668625801995e-10,
+      "projected_overlap": -0.006055253974192747,
+      "dS_dz_B_per_bohr": 0.0082896539922933,
+      "gradient_max_abs_error_per_bohr": 4.32543757755699e-13
+    }
+  },
+  "fob_sh": {
+    "cpu": {
+      "homo_projection": {
+        "checkpoint_sha256": "52ac3c611676a660b8695dd0859664e37ae37f8f63344f1f5d2210e59e49fb38",
+        "orbital_1based": 8,
+        "spin": null,
+        "occupation": 2.0,
+        "zeta_bohr_inv": 1.55,
+        "grid_level": 3,
+        "projected_norm_squared": 0.9868322071683439,
+        "pi": [
+          [
+            1,
+            2,
+            3,
+            0.6194431802086279
+          ],
+          [
+            2,
+            1,
+            6,
+            0.6194431802086237
+          ]
+        ]
+      },
+      "backend": "cpu",
+      "hops": {
+        "accepted": 1,
+        "frustrated": 2
+      },
+      "trajectories": 8,
+      "steps": 200,
+      "mean_final_populations": [
+        0.7418888235780421,
+        0.2581111764219584
+      ],
+      "max_norm_error": 2.0872192862952943e-14
+    },
+    "cuest": {
+      "homo_projection": {
+        "checkpoint_sha256": "919abce8a3eab35fdace1f2a5e9284e7ce3635a4107dad2d2c511f8771f7141e",
+        "orbital_1based": 8,
+        "spin": null,
+        "occupation": 2.0,
+        "zeta_bohr_inv": 1.55,
+        "grid_level": 3,
+        "projected_norm_squared": 0.9868322071683431,
+        "pi": [
+          [
+            1,
+            2,
+            3,
+            0.6194431802086305
+          ],
+          [
+            2,
+            1,
+            6,
+            0.6194431802086211
+          ]
+        ]
+      },
+      "backend": "cuda",
+      "hops": {
+        "accepted": 1,
+        "frustrated": 2
+      },
+      "trajectories": 8,
+      "steps": 200,
+      "mean_final_populations": [
+        0.741888823578044,
+        0.25811117642195863
+      ],
+      "max_norm_error": 2.1316282072803006e-14
+    },
+    "max_population_difference": 1.887379141862766e-15
+  }
+}

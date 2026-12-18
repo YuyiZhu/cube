@@ -90,12 +90,13 @@ public:
       return false;
     }
     const auto dt = -std::log(uniform()) / total;
-    if (dt > until - time) {
+    const auto next_time = time + dt;
+    if (next_time > until) {
       time = until;
       status = "time_limit";
       return false;
     }
-    require(std::isfinite(dt) && std::isfinite(time + dt) && time + dt > time,
+    require(std::isfinite(next_time) && next_time > time,
             "waiting time outside floating-point range");
     const auto threshold = uniform() * total;
     double cumulative = 0;
@@ -108,7 +109,7 @@ public:
         break;
     }
     model_.fire(chosen);
-    time += dt;
+    time = next_time;
     ++steps;
     status = "running";
     if (selected)

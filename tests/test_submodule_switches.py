@@ -82,9 +82,10 @@ class SubmoduleSwitchTests(unittest.TestCase):
 
     def test_standalone_module_needs_no_main_ownership(self):
         control=self.write('$one-mol\ndo=1\nxyz=h2.xyz\n$end\n',exciton=1)
-        # A full exciton request is still unsupported; selecting the independently
-        # requested child does not pretend to run excited-state dynamics.
-        with self.assertRaises(NotImplementedError):control.execution_plan()
+        # The main entry needs exciton-transport. A standalone one-mol
+        # request has no such dependency when selected separately.
+        with self.assertRaisesRegex(ValueError, 'requires.*exciton-transport'):
+            control.execution_plan()
         self.assertEqual(control.execution_plan(['one-mol'])['tasks'],['one-mol'])
         self.assertEqual(control.plan(['one-mol'])['calculation_tasks'],[])
 
@@ -106,6 +107,47 @@ class SubmoduleSwitchTests(unittest.TestCase):
             for value in ('true','2','-1','1.0','01',''):
                 with self.subTest(module=name,value=value),self.assertRaisesRegex(ValueError,'do must be 0 or 1'):
                     self.write(f'${name}\ndo={value}\n$end\n',others='')
+
+    def test_selected_dipro_uses_scientific_settings_and_geometry_of_pair_job(self):
+        (self.root / 'manifest.json').write_text('{}')
+        self.path.write_text(
+            '$charge-carrier\ndo=1\n$end\n'
+            '$get_dimers_monomers\ntpr=absent.tpr\n$end\n'
+            '$one-mol\nxyz=unused.xyz\nqc-engine=gpu-pyscf\nthreads=9\noutput=monos\n$end\n'
+            '$two-mol\ninput=manifest.json\ntransfer-integrals-method=DIPRO\n$end\n')
+        control = load_input(self.path, only=['two-mol'])
+        plan = control.execution_plan()
+        self.assertEqual(plan['tasks'], ['two-mol'])
+        self.assertEqual(control.sections['two-mol']['qc-engine'], 'gpu-pyscf')
+        self.assertEqual(control.sections['one-mol']['output'], str(self.root / 'monos'))
+        self.assertNotIn('xyz', control.sections['one-mol'])
+        self.assertEqual(plan['resource_requests']['two-mol']['cpu'], 9)
+        with self.assertRaisesRegex(ValueError, 'reload input'):
+            control.plan(['one-mol'])
+
+    def test_only_preserves_monomer_engine_and_dos_checkpoint_root_without_its_xyz(self):
+        self.path.write_text(
+            '$one-mol\nxyz=missing.xyz\nqc-engine=gpu-pyscf\noutput=monos\n$end\n'
+            '$reorganization-energy\nxyz=h2.xyz\n$end\n$dos\nxyz=h2.xyz\n$end\n')
+        control = load_input(self.path, only=['reorganization-energy', 'dos'])
+        self.assertEqual(control.execution_plan()['tasks'], ['reorganization-energy', 'dos'])
+        self.assertNotIn('one-mol', control.sections)
+        self.assertEqual(control.sections['reorganization-energy']['qc-engine'], 'gpu-pyscf')
+        self.assertIn(str(self.root / 'monos'), control.sections['dos']['checkpoint-dirs'])
+
+    def test_only_keeps_automatic_extraction_and_disabled_switch_checks(self):
+        for name in ('a.tpr','a.gro','a.xtc','core.txt'):
+            (self.root/name).touch()
+        for section in ('get_dimer', 'get_dimers_monomers_fragments'):
+            source = (f'${section}\ntpr=a.tpr\ngro=a.gro\nxtc=a.xtc\nfragment-file=core.txt\n$end\n'
+                      '$one-mol\n$end\n$two-mol\ninput=missing.json\n$end\n')
+            self.path.write_text(source)
+            control = load_input(self.path, only=['one-mol'])
+            expected = 'get_dimers_monomers' if section == 'get_dimer' else section
+            self.assertEqual(control.execution_plan()['tasks'], [expected, 'one-mol'])
+            self.path.write_text(source.replace('tpr=', 'do=0\ntpr='))
+            with self.assertRaisesRegex(ValueError, 'do=0.*extracted data'):
+                load_input(self.path, only=['one-mol'])
 
     def test_cli_plan_shows_standalone_request_without_scientific_execution(self):
         self.write('$one-mol\ndo=1\nxyz=h2.xyz\n$end\n')

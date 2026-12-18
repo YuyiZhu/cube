@@ -160,7 +160,7 @@ def fragment_points(source, settings, directory, control_path, control_sha256, r
     from cube.dos.checkpoint_pool import output_lock
     from .runner import _select
 
-    tables = read_fragment_frame(source.path, source.frame)
+    tables = read_fragment_frame(source, source.frame)
     singles = {row['id']: row for row in tables['one_fragment']}
     scope = settings['pair-scope']
     pairs = [

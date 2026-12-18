@@ -1,6 +1,6 @@
 # 三类计算的并行开发
 
-公共入口路由维护在 `feat/calculation-entries`。三类计算从同一个公共基础提交创建独立分支：
+当前集成代码位于 `feat/cube`，见[各入口的实现](site/implementation.md)。下表记录最初的并行分支布局。分支独立演进，具体功能以当前检出的代码和测试为准。
 
 | 分支 | 用途 | 独立工作目录 |
 |---|---|---|
@@ -21,7 +21,7 @@ git worktree add ../cube-exciton feat/exciton
 
 ## 注册新计算类型
 
-`src/universal_kmc/workflow/calculations.py` 是主模块注册表。新类型声明自己自动组织的子模块，可提供延迟加载的 solver。这不是独立子模块的权限表：任何已有子模块都可通过自身 `do=1` 独立运行，不要求主模块开启。
+`src/cube/workflow/calculations.py` 是主模块注册表。新类型声明自己自动组织的子模块，可提供延迟加载的 solver。这不是独立子模块的权限表：任何已有子模块都可通过自身 `do=1` 独立运行，不要求主模块开启。
 
 ```python
 from .calculations import CalculationType, register_calculation

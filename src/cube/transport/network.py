@@ -11,7 +11,7 @@ from .xtp_rates import (DEFAULT_PAIR_MODEL, XTP_KB_EV_K, XTP_HBAR_EV_S, directio
 
 def _identity(value):
     text = str(value)
-    if not re.fullmatch(r'[A-Za-z0-9_-]+', text):
+    if type(value) not in (str, int) or not re.fullmatch(r'[A-Za-z0-9_-]+', text):
         raise ValueError('site/pair IDs must be nonempty safe names')
     return text
 
@@ -25,6 +25,8 @@ def _real(value, name, positive=False):
 def validate_network(data, carriers):
     if not isinstance(data,dict) or data.get('schema') != 'cube-charge-network-1':
         raise ValueError('KMC input must have schema cube-charge-network-1')
+    if not {'lattice_angstrom','sites','pairs'} <= data.keys():
+        raise ValueError('network requires lattice_angstrom, sites and pairs')
     if set(data)-{'schema','lattice_angstrom','sites','pairs','provenance'}:
         raise ValueError('unknown charge network fields')
     cell=np.asarray(data['lattice_angstrom'],dtype=float)
@@ -35,7 +37,8 @@ def validate_network(data, carriers):
         raise ValueError('network requires nonempty sites and a list of pairs')
     ids=[];positions=[];energies={c:[] for c in carriers}
     for site in sites:
-        if set(site)!={'id','position_angstrom','free_energy_ev'}:
+        if (not isinstance(site,dict) or set(site)!={'id','position_angstrom','free_energy_ev'}
+                or not isinstance(site['free_energy_ev'],dict)):
             raise ValueError('sites require id, position_angstrom, free_energy_ev')
         ids.append(_identity(site['id']))
         position=np.asarray(site['position_angstrom'],dtype=float)
@@ -63,12 +66,13 @@ def validate_network(data, carriers):
     index={name:i for i,name in enumerate(ids)}
     seen=set();pair_ids=set();records=[]
     for pair in pairs:
-        if set(pair)!={'id','source','target','image','coupling_ev','reorganization_ev'}:
+        if (not isinstance(pair,dict) or set(pair)!={'id','source','target','image','coupling_ev','reorganization_ev'}
+                or not isinstance(pair['coupling_ev'],dict) or not isinstance(pair['reorganization_ev'],dict)):
             raise ValueError('pairs require id, source, target, image, coupling_ev, reorganization_ev')
         identity=_identity(pair['id'])
         if identity in pair_ids:raise ValueError('duplicate pair ID')
         pair_ids.add(identity)
-        try:i,j=index[str(pair['source'])],index[str(pair['target'])]
+        try:i,j=index[_identity(pair['source'])],index[_identity(pair['target'])]
         except KeyError as exc:raise ValueError('pair references an absent site') from exc
         image=pair['image']
         if not isinstance(image,list) or len(image)!=3 or any(type(v) is not int for v in image):
@@ -222,14 +226,17 @@ def exact_diffusion(sites,edges,pi,max_sites=512):
         if e.source!=e.target:
             q[e.source,e.target]+=e.rate;q[e.source,e.source]-=e.rate
         b[e.source]+=e.rate*np.asarray(e.displacement)
-    scale=max(float(np.max(abs(q))),max((e.rate for e in edges),default=0.),1e-300)
+    # Self-image jumps do not change the site. Including their rates here
+    # can round the entire generator away when adding the gauge constraint.
+    scale=max(float(np.max(abs(q))),1e-300)
     stationary=float(np.max(abs(pi @ q))/scale)
     if stationary>1e-9:raise ValueError('provided equilibrium does not solve the network generator')
     drift=pi @ b
     a=-q/scale+np.ones((sites,1))*pi
     condition=float(np.linalg.cond(a))
     if not math.isfinite(condition) or condition>1e14:
-        return {'status':'skipped','reason':'ill_conditioned_dense_reference','condition_number':condition}
+        return {'status':'skipped','reason':'ill_conditioned_dense_reference',
+                'condition_number':condition if math.isfinite(condition) else None}
     chi=np.linalg.solve(a,(b-drift)/scale)
     residual=float(np.max(abs(a@chi-(b-drift)/scale)))
     relative=residual/max(float(np.max(abs((b-drift)/scale))),1e-300)

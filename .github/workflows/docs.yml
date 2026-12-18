@@ -2,9 +2,9 @@ name: Cube documentation
 on:
   push:
     branches: [main, feat/cube]
-    paths: ['docs/site/**', 'CMakeLists.txt', 'pyproject.toml', 'uv.lock', '.github/workflows/docs.yml']
+    paths: ['docs/**', 'examples/**', 'rust/examples/**', 'input', 'src/cube/assets/**', 'CMakeLists.txt', 'pyproject.toml', 'uv.lock', '.github/workflows/docs.yml']
   pull_request:
-    paths: ['docs/site/**', 'CMakeLists.txt', 'pyproject.toml', 'uv.lock', '.github/workflows/docs.yml']
+    paths: ['docs/**', 'examples/**', 'rust/examples/**', 'input', 'src/cube/assets/**', 'CMakeLists.txt', 'pyproject.toml', 'uv.lock', '.github/workflows/docs.yml']
   workflow_dispatch:
     inputs:
       publish:

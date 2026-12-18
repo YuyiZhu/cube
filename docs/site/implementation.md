@@ -1,6 +1,6 @@
 # 按控制段查找理论和源码
 
-路径相对于 Cube 仓库根目录。主入口负责选择计算，子模块执行数值工作。在独立控制文件中写子模块并设 `do = 1` 即可运行；在主入口中设相应子模块为 1 可让它参与工作流。`cube input --plan` 输出任务、归属和跳过原因。`src/cube/workflow/calculations.py` 的注册表与 `route_sections` 决定归属，`workflow/control.py` 解析输入并检查必需项，`workflow/runner.py::run_workflow` 写出各任务状态。这里的目录简写 `workflow/`、`quantum/`、`transport/`、`dos/` 与 `surface_hopping/` 均位于 `src/cube/`。
+路径相对于 Cube 仓库根目录。主入口负责选择计算，子模块执行数值工作。在独立控制文件中写子模块并设 `do = 1` 即可运行；在主入口中设相应子模块为 1 可让它参与工作流。`cube input --plan` 输出任务、归属和跳过原因。`src/cube/workflow/calculations.py` 的注册表与 `route_sections` 决定归属，`workflow/control.py` 解析输入并检查必需项，`workflow/runner.py::run_workflow` 写出各任务状态。这里的目录简写 `workflow/`、`quantum/`、`transport/`、`exciton/`、`dos/` 与 `surface_hopping/` 均位于 `src/cube/`。
 
 ## 四个主入口
 
@@ -9,7 +9,7 @@
 | `$charge-carrier` | 从选中的结构、单体、二聚体、重组能步骤准备网络；选择 KMC 后得到独立单载流子的扩散、零场或有限场迁移率。只做参数时报告标为 prepared。 | `workflow/calculations.py::_charge_result`、`transport/assembly.py::assemble`；`tests/test_charge_transport.py` |
 | `$density-of-states` | 调用 `$dos`。输入数据和能量定义由该段的 mode 决定，主入口返回同一份谱结果。 | `workflow/calculations.py::_dos_result`、`dos/runner.py::run`；`tests/test_dos_workflow.py` |
 | `$surface-hopping` | 调度结构准备和 `$surface-hopping-dynamics`；模型/初态/步长取自后者指定的文件，输出轨迹统计。 | `workflow/calculations.py::_surface_result`、`surface_hopping/runner.py::run_control`；`tests/test_surface_hopping.py` |
-| `$exciton` | 已注册结构提取；激子耦合、激子跃迁率和扩散求解器尚未接入此入口。单独的 S₀/S₁ 重组能已有实现。Förster 模型描述长程共振能量转移，可作为将来激子速率的一条物理路线。 | `workflow/calculations.py` 的 exciton 注册项与 `workflow/control.py` 执行检查；`tests/test_calculation_entries.py`。[Förster 原文](https://doi.org/10.1002/andp.19484370105) |
+| `$exciton` | 调用 `$exciton-transport` 读取中性激发有向网络，输出寿命、生存曲线、衰变分支和位移。可同时请求几何提取。 | `exciton/runner.py::run_control`、`tests/test_exciton_workflow.py` · [模型与输入](exciton.md) |
 
 ## 作业资源 · `$device_source`
 
@@ -49,11 +49,19 @@
 
 `transport/simulation.py::simulate` 和 `analyze` 推进与拟合轨迹；`transport/gpu.py` 调用 `walk.cu` 并行独立轨迹。网络维数、稳态分布、轨迹数、拟合窗口会影响统计解释。通用事件内核另在 `src/cube/core.py`、`cpp/`、`rust/`、`fortran/`，可处理用户自定义事件。解析网络和跨语言测试见 `tests/test_charge_transport.py`、`tests/test_conformance.py`。[GPU KMC 输入与结果](gpu-kmc.md)
 
+`transport/passage.py` 另起一批注入轨迹，到第一次进入指定陷阱组时停止。`transport/passage_reference.py` 以吸收边界的主方程计算首次俘获概率和限制均值。[首次俘获算例](first-capture.md)
+
+## 激发能转移 · `$exciton-transport`
+
+`exciton/from_frame.py` 将已提取的单帧与给定的均匀光物理参数写成 TOML。`exciton/control.py` 校验网络及显式跃迁率或计算 Förster 速率。`exciton/engine.py` 通过通用 `Engine` 处理有向转移和三个终止通道。`exciton/reference.py` 计算最终衰变的后向方程解。单向、往返、自镜像和无衰变闭类见 `tests/test_exciton_reference.py`。
+
 ## 非绝热轨迹 · `$surface-hopping-dynamics`
 
 Tully FSSH 沿一个活性绝热面推进经典核，同时传播所有电子振幅。非绝热耦合和核速度决定态间概率流；抽中跳跃时在耦合方向重标动量以守恒能量，动能不足则记录受挫跳跃。相邻步的轨道相位和态序需要跟踪，才能解释态占据与跳跃统计。[Tully 原文](https://doi.org/10.1063/1.459170) · [Granucci–Persico 退相干修正](https://doi.org/10.1063/1.2715585)
 
-`surface_hopping/engine.py` 的 `adiabatic_frame`、`electronic_step`、`rescale_momentum` 分别负责绝热基、振幅与动量。模型来自 `models.py`、`fragment_sites.py` 或 `pyscf_casscf.py`；`runner.py` 组织轨迹和输出。对照轨迹应同时看活性态比例、振幅布居、能量漂移和受挫跳跃数。[片段模型与 SA-CASSCF 输入、适用范围和实例](fragment-hopping.md)
+`surface_hopping/engine.py` 的 `adiabatic_frame`、`electronic_step`、`rescale_momentum` 分别负责绝热基、振幅与动量。原子级 [FOB-SH](fob-sh.md) 的输入、移动轨道和检查点投影分别见 `fob_input.py`、`fob.py` 和 `fob_projection.py`。[CUDA 轨迹](surface-cuda.md) 的批量传播由 `batch.py` 实现，哈密顿矩阵、导数和基组随核运动的变化由 `batch_models.py` 计算。其余模型来自 `models.py`、`fragment_sites.py` 或 `pyscf_casscf.py`；`runner.py` 组织轨迹和输出。对照轨迹应同时看活性态比例、振幅布居、能量漂移和受挫跳跃数。[片段模型与 SA-CASSCF 输入、适用范围和实例](fragment-hopping.md)
+
+`surface_hopping/ensemble.py` 在所有轨迹共有的采样步更新片段统计，按每条轨迹的参与数和位移平方计算均值及标准误。与单条轨迹输出的对照见 `tests/test_surface_ensemble.py`。
 
 ## 态密度 · `$dos`
 

@@ -11,14 +11,18 @@ def main(argv=None):
     parser.add_argument('--output', help='override output directory')
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--resume', action='store_true')
+    parser.add_argument('--backend', choices=['cpu','cuda'])
+    parser.add_argument('--gpu-count', type=int)
+    parser.add_argument('--batch-size', type=int)
     args = parser.parse_args(argv)
+    options = dict(backend=args.backend, gpu_count=args.gpu_count, batch_size=args.batch_size)
     try:
         if args.check:
-            _, directory, provenance, fingerprint = load_control(args.control, args.output)
+            _, directory, provenance, fingerprint = load_control(args.control, args.output, **options)
             print(json.dumps({'output': str(directory), 'provenance': provenance, 'fingerprint': fingerprint}, indent=2))
             return 0
         from .runner import run_control
-        result = run_control(args.control, output=args.output, resume=args.resume)
+        result = run_control(args.control, output=args.output, resume=args.resume, **options)
         print(f'cube: {result["status"]}; FSSH result: {result["output"]}')
         return 0 if result['status'] == 'completed' else 2
     except (ImportError, ValueError, RuntimeError, OSError, KeyError, TypeError) as exc:

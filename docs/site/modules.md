@@ -19,7 +19,7 @@ $$k_{ij}=\frac{2\pi}{\hbar}|J_{ij}|^2\frac{1}{\sqrt{4\pi\lambda_{ij}k_BT}}
 uv run --extra transport cube examples/charge-carrier/input
 ```
 
-该示例使用合成周期链。在同一材料控制入口选择 `backend = gpu`，可以在 NVIDIA GPU 上并行推进独立单载流子轨迹。多载流子相互作用、有场漂移和动态 Hamiltonian 仍待扩展。[GPU KMC 用法](gpu-kmc.md)
+该例使用合成周期链。指定 `electric-field-v-m` 可计算均匀场下的稳态漂移。设置 `backend = gpu` 可在 NVIDIA GPU 上并行推进独立轨迹。多载流子相互作用和动态 Hamiltonian 超出当前静态模型范围。详见[载流子使用指南](carrier-guide.md)、[首次俘获](first-capture.md)和[GPU KMC](gpu-kmc.md)。
 
 ## 通用两态重组能
 
@@ -33,6 +33,10 @@ $$\lambda_A=E_A(R_B)-E_A(R_A),\quad
 不能对任意态对都自动相加或除以二。
 
 独立的重组能入口支持 S₀/S₁ 真空 TDA 四点优化、显式电荷/自旋扇区的 SCF 四点优化、外部总能量导入、垂直梯度和双系综线性响应。详见[重组能输入、理论与限制](reorganization.md)。
+
+## 单激子输运
+
+`$exciton-transport` 从一个局域激发出发。位点间转移改变它的位置，辐射、非辐射和猝灭通道终止轨迹。可输入有向速率或指定有效 Förster 半径。`result.json` 区分完整寿命和有限观测时间的统计。[从 MD 到生存曲线、衰变位移和产额](exciton.md)
 
 ## Surface hopping
 
@@ -49,4 +53,4 @@ uv run --extra dynamics cube examples/surface-hopping/input
 uv run --extra dynamics cube-surface-hopping examples/surface-hopping/tully1.toml --check
 ```
 
-对于 MD 抽取的有限分子簇，有两种描述可选。已有局域位点能和拟合耦合时，`fragment-sites` 推进片段中心和电子振幅。直接给分子几何时，`pyscf-sa-casscf` 在每个核步重新求相同自旋多重度下的态能、解析力和非绝热耦合，用相邻几何波函数重叠跟踪相位。单重态和双重态均有 CPU 算例。乙烯二聚体阳离子例子可指定空穴初始局域在分子 A，并用相干跃迁密度输出两个分子的净电荷。周期体相与长时间迁移率需独立研究。[控制文件、轨迹和量化验证](fragment-hopping.md)
+对于 MD 抽取的有限分子簇，有三种描述可选。具备片段轨道和力场参数时，[FOB-SH](fob-sh.md) 在每个核步计算轨道重叠、转移积分及移动基导数耦合。已有局域位点能和拟合耦合时，`fragment-sites` 推进片段中心和电子振幅。直接给分子几何时，`pyscf-sa-casscf` 在每个核步重新求相同自旋多重度下的态能、解析力和非绝热耦合，用相邻几何波函数重叠跟踪相位。单重态和双重态均有 CPU 算例。乙烯二聚体阳离子例子可指定空穴初始局域在分子 A，并用相干跃迁密度输出两个分子的净电荷。周期体相与长时间迁移率需独立研究。[控制文件、轨迹和量化验证](fragment-hopping.md)

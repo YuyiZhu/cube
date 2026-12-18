@@ -50,6 +50,55 @@ class SurfaceHoppingTests(unittest.TestCase):
         degenerate = LinearVibronicModel(np.zeros((2,2)), np.zeros((2,2,1)), [0])
         with self.assertRaisesRegex(ValueError, 'degenerate'):adiabatic_frame(degenerate, [0])
 
+    def test_energy_ordered_root_identity_and_exact_degeneracy(self):
+        # One large step straddles a narrow avoided crossing. Both diagonal
+        # overlaps exceed 0.5, but each state overlaps the other root more.
+        model = LinearVibronicModel([[0, 1], [1, 0]], np.diag([1., -1.])[..., None], [0])
+        left = adiabatic_frame(model, [-1.2])
+        with self.assertRaisesRegex(RuntimeError, 'identity'):
+            adiabatic_frame(model, [1.2], left)
+        middle = adiabatic_frame(model, [0.], left)
+        right = adiabatic_frame(model, [1.2], middle)
+        self.assertGreater(right.diagnostics['minimum_adjacent_state_overlap'], .8)
+        self.assertEqual(middle.diagnostics['minimum_gap_hartree'], 2.)
+
+        class DegenerateProvider:
+            def evaluate_adiabatic(self, q, previous):
+                return AdiabaticFrame(np.zeros(2), None, np.zeros((2, 1)), np.zeros((2, 2, 1)))
+        with self.assertRaisesRegex(ValueError, 'degenerate'):
+            FSSH(DegenerateProvider(), [1]).initialize([0], [0])
+
+    def test_energy_origin_invariance_and_second_order_hopping_flux(self):
+        def propagate(offset, substeps):
+            frame = AdiabaticFrame(np.array([offset, offset+1.]), np.eye(2), np.zeros((2, 1)),
+                                   np.array([[[0], [.3]], [[-.3], [0]]]))
+            return electronic_step([1, 0], frame, frame, [1], 0, 1., substeps)
+
+        omega = np.hypot(.5, .3)
+        exact = (.3*np.sin(omega)/omega)**2
+        errors = []
+        for substeps in (4, 8, 16):
+            c, p = propagate(0., substeps)
+            shifted, shifted_p = propagate(1e15, substeps)
+            np.testing.assert_allclose(shifted, c*np.exp(-1e15j), rtol=0, atol=1e-13)
+            np.testing.assert_allclose(shifted_p, p, rtol=0, atol=1e-13)
+            self.assertAlmostEqual(abs(c[1])**2, exact, places=13)
+            errors.append(abs(p[1]-exact))
+        self.assertLess(errors[1], .26*errors[0])
+        self.assertLess(errors[2], .26*errors[1])
+
+    def test_invalid_velocity_and_random_draw_do_not_select_a_hop(self):
+        engine = FSSH(TullyModel(), [2000])
+        state = engine.initialize([0], [1])
+        for invalid in (np.nan, np.inf):
+            with self.assertRaisesRegex(ValueError, 'velocity'):
+                electronic_step(state.c, state.frame, state.frame, [invalid], 0, .1, 2)
+        class InvalidDraw:
+            def random(self):
+                return np.nan
+        with self.assertRaisesRegex(ValueError, 'random'):
+            engine.step(state, InvalidDraw())
+
     def test_unitary_flux_matches_exact_rotation_and_population_loss(self):
         frame = AdiabaticFrame(np.zeros(2), np.eye(2), np.zeros((2,1)), np.array([[[0],[.3]],[[-.3],[0]]]))
         c, probability = electronic_step(np.array([1,0], dtype=complex), frame, frame, [1], 0, 1., 100)

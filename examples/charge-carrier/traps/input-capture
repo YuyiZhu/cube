@@ -1,0 +1,18 @@
+# 假设的电子陷阱 Na1。输运从稳态开始，另起一批电子从 A 注入。
+$kmc
+do = 1
+input = chain-with-trap.json
+output = ../../../build/charge-carrier/traps/capture
+carriers = electron
+temperature = 300
+backend = python
+seed = 42
+trajectories = 2048
+duration = 2e-9
+samples = 51
+trace-trajectories = 0
+trap-sites = Na1
+capture-start = site:A
+capture-duration = 2e-11
+capture-trajectories = 8192
+$end

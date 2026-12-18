@@ -27,7 +27,7 @@ def command(args, *, expected=0):
     return {'returncode': process.returncode, 'stdout': process.stdout, 'stderr': process.stderr}
 
 
-def write_control(path, inputs, backend='cpu', *, equivalent=True, assume=False, atoms=None, orbitals=''):
+def write_control(path, inputs, backend='cpu', *, method='dipro', equivalent=True, assume=False, atoms=None, orbitals=''):
     content = f'''schema_version = 1
 [input]
 fragment_a = {json.dumps(str(inputs[0]))}
@@ -35,7 +35,7 @@ fragment_b = {json.dumps(str(inputs[1]))}
 dimer = {json.dumps(str(inputs[2]))}
 [calculation]
 backend = {json.dumps(backend)}
-methods = ["dipro", "esid", "orbital_gmh"]
+methods = ["{method}"]
 carriers = ["hole", "electron"]
 assume_equivalent = {str(equivalent).lower()}
 assume_converged = {str(assume).lower()}
@@ -49,8 +49,8 @@ assume_converged = {str(assume).lower()}
 
 
 def couplings(result):
-    return np.array([result['results'][carrier]['methods'][method]['scalar_magnitude_ev']
-                     for carrier in ('hole', 'electron') for method in ('dipro', 'esid', 'orbital_gmh')])
+    return np.array([result['results'][carrier]['methods']['dipro']['scalar_magnitude_ev']
+                     for carrier in ('hole', 'electron')])
 
 
 def main():
@@ -89,7 +89,7 @@ def main():
         reference = json.loads((output/'direct_reference.json').read_text())
     else:
         reference = calculate_transfer(xyz[0], xyz[1], config=SCFConfig(),
-                                       methods=('dipro', 'esid', 'orbital_gmh'), assume_equivalent=True)
+                                       methods=('dipro',), assume_equivalent=True)
         (output/'direct_reference.json').write_text(json.dumps(reference, indent=2)+'\n')
     reference_values = couplings(reference)
     for source_backend in backends:
@@ -230,7 +230,7 @@ def main():
         failure = json.loads(control.with_suffix('.json').read_text())
         assert failure['status'] == 'failed'
         report['rejections'][kind] = {'error': failure['error'], **log}
-    control = write_control(output/'partial-esid.toml', inputs, equivalent=False)
+    control = write_control(output/'partial-esid.toml', inputs, method='esid', equivalent=False)
     command([ROOT/'scripts/calculate_transfer.py', control], expected=2)
     assert json.loads(control.with_suffix('.json').read_text())['status'] == 'partial'
     report['inapplicable_esid_exit_2'] = 'passed'
@@ -253,7 +253,7 @@ def main():
         assert not stale_gpu.exists()
         assert json.loads((failed_gpu/'ethylene_a.status.json').read_text())['status'] == 'failed'
     report['status'] = 'passed'
-    report['reference_couplings_ev_order'] = 'hole dipro/esid/orbital_gmh; electron dipro/esid/orbital_gmh'
+    report['reference_couplings_ev_order'] = 'hole dipro; electron dipro'
     report['reference_couplings_ev'] = reference_values.tolist()
     (output/'summary.json').write_text(json.dumps(report, indent=2)+'\n')
     print(json.dumps(report, indent=2))

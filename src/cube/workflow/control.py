@@ -5,11 +5,13 @@ import math
 from pathlib import Path
 import re
 
-from cube.quantum.config import SCFConfig
+from cube.quantum.config import (SCFConfig, POD_METHODS, CHECKPOINT_METHODS, DATA_METHODS,
+                                 canonical, single_method, needs_monomers, check_scales)
 
 from . import resources
 from .reorganization_methods import ANALYSIS_METHODS
-from .calculations import (CALCULATIONS, EXTRACTION, EXTRACTION_ALIASES, FRAGMENT_EXTRACTION, KMC, DOS, SURFACE_DYNAMICS, QUANTUM_SECTIONS, route_sections, section_names)
+from .calculations import (CALCULATIONS, EXTRACTION, EXTRACTION_ALIASES, FRAGMENT_EXTRACTION, KMC, DOS,
+                           EXCITON_TRANSPORT, SURFACE_DYNAMICS, QUANTUM_SECTIONS, route_sections, section_names)
 from cube.transport.config import FIELDS as KMC_FIELDS
 from cube.dos.control import FIELDS as DOS_FIELDS
 
@@ -18,14 +20,19 @@ COMMON = {'do', 'qc-engine', 'method', 'basis-set', 'auxbasis', 'threads', 'grid
 ALLOWED = {
     resources.SECTION: resources.FIELDS,
     DOS: DOS_FIELDS,
+    'polymer': {'do', 'model', 'lammps-data', 'lammps-dump', 'lammps-timestep', 'lammps-units',
+                'frame', 'torsion-cutoff', 'iterations', 'output'},
     KMC: KMC_FIELDS,
-    SURFACE_DYNAMICS: {'do', 'input', 'output'},
+    EXCITON_TRANSPORT: {'do', 'input', 'output'},
+    SURFACE_DYNAMICS: {'do', 'input', 'output', 'backend', 'gpu-count', 'batch-size'},
     EXTRACTION: {'do', 'tpr', 'gro', 'xtc', 'frame', 'frame_step', 'dimers_cutoff', 'fragment-file',
                  'monomers-qmmm-cutoff', 'fragments_cutoff', 'dimers-qmmm-cutoff', 'output', 'format', 'lammps-data', 'lammps-dump',
                  'lammps-units', 'lammps-timestep', 'element-map'},
     'one-mol': COMMON | {'molecules', 'xyz', 'gpu-count', 'cpu-cores', 'use-qmmm'},
     'two-fragment': COMMON | {'fragment-pairs', 'pair-scope', 'cap-bond-angstrom', 'gpu-count', 'cpu-cores', 'transfer-integrals-method', 'carriers'},
-    'two-mol': COMMON | {'dimers', 'gpu-count', 'cpu-cores', 'transfer-integrals-method', 'carriers', 'assume-equivalent', 'use-qmmm'},
+    'two-mol': COMMON | {'dimers', 'gpu-count', 'cpu-cores', 'transfer-integrals-method', 'carriers',
+                         'assume-equivalent', 'use-qmmm', 'moo-scale-hole-ev', 'moo-scale-electron-ev',
+                         'method-data-dir'},
     'reorganization-energy': COMMON | {'gpu-count', 'molecules', 'xyz', 're-method', 'environment', 'carriers', 'opt-maxsteps',
                                       'frequency-mode', 'frequency-step-bohr', 'imaginary-step-angstrom', 'imaginary-max-rounds',
                                       'mm-source', 'mm-charges', 'mm-cutoff', 'mm-frozen',
@@ -152,6 +159,7 @@ class WorkflowInput:
     sections: dict
     inactive_sections: dict = field(default_factory=dict)
     module_switches: dict = field(default_factory=dict)
+    selection: tuple[str, ...] = ()
 
     @property
     def extraction_name(self):
@@ -160,6 +168,10 @@ class WorkflowInput:
         return EXTRACTION
 
     def plan(self, only=None):
+        if self.selection:
+            if only is not None and set(only) != set(self.selection):
+                raise ValueError('reload input to change the selection of a filtered workflow')
+            only = self.selection
         extraction = self.extraction_name
         entries = {name: self.sections[name] for name in CALCULATIONS if name in self.sections}
         available = (self.sections.keys() | self.inactive_sections.keys()) - {resources.SECTION}
@@ -184,6 +196,10 @@ class WorkflowInput:
                 route['module_owners'][extraction] = owners or ['legacy']
         requests = resources.allocations(self.sections, route['tasks'])
         resources.check(self.sections.get(resources.SECTION, {}), requests)
+        group = resources.parallel_group(self.sections, requests)
+        if group:
+            resources.check(self.sections[resources.SECTION], {'parallel_quantum': group['total']})
+            route['parallel_group'] = group
         return {'resource_requests': requests, 'schema': 'cube-workflow-1', 'control': str(self.path), 'control_sha256': self.sha256,
                 **route, 'sections': self.sections,
                 'inactive_sections': self.inactive_sections,
@@ -209,19 +225,45 @@ class WorkflowInput:
             raise NotImplementedError(
                 f'{details}; these calculation entries are not yet connected to cube input; '
                 'no MD/QC tasks were started. Use --only for a supported shared module or disable the entry.')
+        if EXCITON_TRANSPORT in plan['tasks']:
+            from cube.exciton.control import ARTIFACTS
+            directory = Path(self.sections[EXCITON_TRANSPORT]['output'])
+            artifacts = {(directory / name).resolve() for name in ARTIFACTS}
+            if self.path in artifacts:
+                raise ValueError('$exciton-transport output would overwrite the workflow control file')
+            for task in plan['tasks']:
+                settings = self.sections[task]
+                if task in (DOS, KMC, SURFACE_DYNAMICS) and Path(settings['output']).resolve() == directory:
+                    raise ValueError(f'${task} and $exciton-transport need distinct output directories')
+                for key, value in settings.items():
+                    if key == 'output':
+                        continue
+                    for item in value if isinstance(value, list) else (value,):
+                        if isinstance(item, str) and Path(item) in artifacts:
+                            raise ValueError(f'$exciton-transport output would overwrite ${task} {key}')
         if KMC in plan['tasks']:
             from cube.transport.config import preflight
             kmc = self.sections[KMC]
             preflight(kmc, plan['tasks'], extraction=self.extraction_name)
-            if not ('input' in kmc or 'reorganization' in kmc) and 'reorganization-energy' in plan['tasks']:
-                reorg = self.sections['reorganization-energy']
-                if 'carriers' not in reorg:
+            for source, module in (('couplings', 'two-mol'), ('reorganization', 'reorganization-energy')):
+                if 'input' in kmc or source in kmc:
+                    continue
+                producer = self.sections[module]
+                if 'carriers' not in producer:
                     raise ValueError('KMC automatic assembly needs carrier four-point results; '
                                      'supply a carrier result explicitly or use carriers in $reorganization-energy')
+                missing = set(kmc['carriers']) - set(producer['carriers'])
+                if missing:
+                    raise ValueError(f'${module} must provide ${KMC} carriers {", ".join(sorted(missing))}; '
+                                     'no MD/QC tasks were started')
+                if {'coordinates', 'xyz'}.intersection(producer):
+                    raise ValueError(f'${module} needs the same extraction manifest as ${KMC} for automatic '
+                                     f'assembly; for standalone results supply {source} explicitly')
         return plan
 
 
-def load_input(filename='input'):
+def load_input(filename='input', *, only=None):
+    """Validate all syntax and switches, then load only selected task inputs."""
     path = Path(filename).expanduser().resolve()
     raw = path.read_bytes()
     sections, active = {}, None
@@ -287,8 +329,13 @@ def load_input(filename='input'):
         if value is not None and value not in ('0', '1'):
             raise ValueError(f'${name}: do must be 0 or 1')
         switches[name] = int(value) if value is not None else None
+    only = tuple(only or ())
     route = route_sections(sections, normalized, module_switches=switches)
+    configured = set(route['tasks'])
+    if only:
+        route = route_sections(sections, normalized, only, module_switches=switches)
     active_modules = set(route['tasks'])
+    filtered_monomer = 'one-mol' in configured and 'one-mol' not in active_modules
     # Independent requests share the same data prerequisites as main workflows.
     extraction_consumers = [name for name in QUANTUM_SECTIONS if name in active_modules
                         and needs_extraction(sections[name])]
@@ -296,23 +343,63 @@ def load_input(filename='input'):
         if switches.get(EXTRACTION) == 0:
             raise ValueError(f'${EXTRACTION} do=0 but selected modules need extracted data; '
                              'enable extraction or provide input/xyz')
-        if any('standalone' in route['module_owners'][name] for name in extraction_consumers):
+        if EXTRACTION in configured or any(
+                'standalone' in route['module_owners'][name] for name in extraction_consumers):
             active_modules.add(EXTRACTION)
     inactive = {name: settings for name, settings in sections.items()
                 if name not in CALCULATIONS and name not in active_modules}
+    if 'polymer' in active_modules:
+        source = sections['polymer']
+        cfg = {k: str(resolve_path(source.get(k, ''), path.parent, k, required_file=True))
+               for k in ('lammps-data', 'lammps-dump')}
+        cfg['model'] = source.get('model', 'p3ht').lower()
+        if cfg['model'] != 'p3ht':
+            raise ValueError('$polymer supports model = p3ht')
+        cfg['lammps-units'] = source.get('lammps-units', 'real').lower()
+        if cfg['lammps-units'] not in ('real', 'metal'):
+            raise ValueError('specify lammps-units = real or metal')
+        if 'lammps-timestep' in source:
+            cfg['lammps-timestep'] = _positive(source['lammps-timestep'], 'lammps-timestep')
+        cfg['frame'] = _integer(source.get('frame', '-1'), 'frame', -1)
+        cfg['iterations'] = _integer(source.get('iterations', '800'), 'iterations', 4)
+        cfg['torsion-cutoff'] = _positive(source.get('torsion-cutoff', '45'), 'torsion-cutoff')
+        if cfg['torsion-cutoff'] > 90:
+            raise ValueError('torsion-cutoff must be in (0, 90] degrees')
+        cfg['output'] = str(resolve_path(source.get('output', 'polymer'), path.parent, 'output'))
+        normalized['polymer'] = cfg
     if DOS in active_modules:
         from cube.dos.control import normalize as normalize_dos
         normalized[DOS] = normalize_dos(sections[DOS], path.parent)
+        if filtered_monomer and 'checkpoint-dirs' in normalized[DOS] and 'output' in sections['one-mol']:
+            root = str(resolve_path(sections['one-mol']['output'], path.parent, 'one-mol output'))
+            if root not in normalized[DOS]['checkpoint-dirs']:
+                normalized[DOS]['checkpoint-dirs'].append(root)
     if KMC in active_modules:
         from cube.transport.config import normalize
         normalized[KMC]=normalize(sections[KMC],path.parent)
+    if EXCITON_TRANSPORT in active_modules:
+        from cube.exciton.control import load_control
+        s = sections[EXCITON_TRANSPORT]
+        source = resolve_path(s.get('input', ''), path.parent, 'exciton-transport input', required_file=True)
+        output = resolve_path(s['output'], path.parent, 'exciton-transport output') if 'output' in s else None
+        model = load_control(source, output)
+        normalized[EXCITON_TRANSPORT] = {
+            'input': str(source), 'input_sha256': model.input_sha256, 'output': str(model.output),
+            'network': {'site_count': len(model.sites), 'hop_count': len(model.hops),
+                        'initial_site': model.initial_site, 'trajectories': model.trajectories,
+                        'samples': model.samples, 'duration_s': model.duration_s}}
     if SURFACE_DYNAMICS in active_modules:
         from cube.surface_hopping.control import load_control
         s = sections[SURFACE_DYNAMICS]
         source = resolve_path(s.get('input', ''), path.parent, 'surface-hopping input', required_file=True)
         output = resolve_path(s['output'], path.parent, 'surface-hopping output') if 'output' in s else None
-        dynamics, directory, _, _ = load_control(source, output)
-        normalized[SURFACE_DYNAMICS] = {'input': str(source), 'output': str(directory)}
+        dynamics, directory, _, _ = load_control(
+            source, output, backend=s.get('backend'),
+            gpu_count=_integer(s['gpu-count'], 'gpu-count', 0) if 'gpu-count' in s else None,
+            batch_size=_integer(s['batch-size'], 'batch-size') if 'batch-size' in s else None)
+        normalized[SURFACE_DYNAMICS] = {'input': str(source), 'output': str(directory),
+                                        'backend': dynamics.backend, 'gpu-count': dynamics.gpu_count,
+                                        'batch-size': dynamics.batch_size}
         if dynamics.model == 'pyscf-sa-casscf':
             from cube.surface_hopping.casscf_input import read_casscf_model
             qc, *_ = read_casscf_model(Path(dynamics.model_file))
@@ -347,11 +434,20 @@ def load_input(filename='input'):
         if any(Path(n['output']) == Path(n[k]) for k in (*source_files, 'fragment-file')):
             raise ValueError('output directory must not overwrite an input file')
         normalized[EXTRACTION] = n
-    inherited = sections.get('one-mol', {}).get('qc-engine', 'pyscf') if 'one-mol' in active_modules else 'pyscf'
+    inherited = sections['one-mol'].get('qc-engine', 'pyscf') if 'one-mol' in configured else 'pyscf'
     for name in QUANTUM_SECTIONS:
-        if name not in active_modules:
+        # DIPRO needs the monomer SCF settings even under --only two-mol.
+        # Its prerequisite monomers come from the dimer dataset, not the
+        # geometry or molecule selection of a separate one-mol job.
+        prerequisite = (name == 'one-mol' and filtered_monomer
+                        and 'two-mol' in normalized and not normalized['two-mol']['use-qmmm']
+                        and needs_monomers(normalized['two-mol']))
+        if prerequisite:
+            s = {k: v for k, v in inactive.pop(name).items() if k not in ('input', 'xyz', 'molecules')}
+        elif name in active_modules:
+            s = sections[name]
+        else:
             continue
-        s = sections[name]
         pair = None
         adapter = None
         if name == 'reorganization-energy':
@@ -367,7 +463,7 @@ def load_input(filename='input'):
                 adapter = quantum_pair_adapter(pair)
             if adapter != 'tda' and {'root-gap-ev', 'root-min-overlap'}.intersection(s):
                 raise ValueError('root diagnostics apply only to the TDA state-pair adapter')
-        engine = s.get('qc-engine', inherited).lower()
+        engine = s.get('qc-engine', 'pyscf' if 'method-data-dir' in s else inherited).lower()
         if engine not in ('pyscf', 'gpu-pyscf'):
             raise ValueError(f'${name}: qc-engine must be pyscf or gpu-pyscf')
         n = {'qc-engine': engine, 'method': s.get('method', 'b3lyp'),
@@ -408,9 +504,10 @@ def load_input(filename='input'):
                     raise ValueError('$two-fragment input requires a v2 fragment HDF5 archive')
             elif not fragment_mode or EXTRACTION not in normalized:
                 raise ValueError('$two-fragment needs input or $get_dimers_monomers_fragments')
-            if s.get('transfer-integrals-method', 'POD2').lower() != 'pod2':
-                raise ValueError('$two-fragment supports transfer-integrals-method = POD2')
-            n['transfer-integrals-method'] = ['pod2']
+            methods = list(map(canonical, _csv(s.get('transfer-integrals-method', 'POD2'))))
+            if single_method(methods) not in POD_METHODS:
+                raise ValueError(f'$two-fragment needs one method from {POD_METHODS}')
+            n['transfer-integrals-method'] = methods
             n['pair-scope'] = s.get('pair-scope', 'all').lower()
             if n['pair-scope'] not in ('all', 'intra-chain', 'inter-chain'):
                 raise ValueError('pair-scope requires all, intra-chain or inter-chain')
@@ -418,7 +515,7 @@ def load_input(filename='input'):
                 n['cap-bond-angstrom'] = _positive(s['cap-bond-angstrom'], 'cap-bond-angstrom')
             if 'fragment-pairs' in s:
                 n['fragment-pairs'] = _csv(s['fragment-pairs'])
-        if not (EXTRACTION in normalized or 'input' in n or 'xyz' in n or separated):
+        if not (prerequisite or EXTRACTION in normalized or 'input' in n or 'xyz' in n or separated):
             raise ValueError(f'${name} needs ${EXTRACTION}, input = manifest.json, or xyz = ...')
         selection = 'dimers' if name == 'two-mol' else 'molecules'
         if selection in s:
@@ -428,16 +525,29 @@ def load_input(filename='input'):
             if n['use-qmmm'] and 'xyz' in n:
                 raise ValueError(f'{name} use-qmmm requires an HDF5 archive with MM neighbors and charges')
         if name == 'two-mol':
-            methods = [v.lower() for v in _csv(s.get('transfer-integrals-method', 'DIPRO'))]
-            from cube.quantum.control import CHECKPOINT_METHODS
-            if not set(methods) <= set(CHECKPOINT_METHODS) or len(set(methods)) != len(methods):
-                raise ValueError(f'transfer-integrals-method requires unique methods from {CHECKPOINT_METHODS}')
+            methods = list(map(canonical, _csv(s.get('transfer-integrals-method', 'DIPRO'))))
+            allowed = CHECKPOINT_METHODS
+            if 'method-data-dir' in s:
+                base = resolve_path(s['method-data-dir'], path.parent, 'method-data-dir')
+                if not base.is_dir() or n['use-qmmm'] or engine != 'pyscf':
+                    raise ValueError('method-data-dir requires an existing directory, CPU and use-qmmm=false')
+                n['method-data-dir'] = str(base)
+                allowed = DATA_METHODS
+            if single_method(methods) not in allowed:
+                raise ValueError(f'transfer-integrals-method requires one method from {allowed}. '
+                                 'Use method-data-dir for state or external matrix inputs.')
             n['transfer-integrals-method'] = methods
             n['assume-equivalent'] = _boolean(s.get('assume-equivalent', 'false'), 'assume-equivalent')
         if name in ('two-mol', 'two-fragment', 'reorganization-energy') and pair is None:
             n['carriers'] = [v.lower() for v in _csv(s.get('carriers', 'hole,electron'))]
             if not set(n['carriers']) <= {'hole', 'electron'}:
                 raise ValueError('carriers must select hole and/or electron')
+            if name == 'two-mol':
+                scales = {c: float(s[f'moo-scale-{c}-ev']) for c in ('hole','electron')
+                          if f'moo-scale-{c}-ev' in s}
+                check_scales(scales, methods if 'method-data-dir' not in n else (), n['carriers'])
+                if scales:
+                    n['moo_scale_ev'] = scales
         if name == 'reorganization-energy':
             n['environment'] = s.get('environment', 'vacuum').lower()
             n['re-method'] = s.get('re-method', '4-points').lower()
@@ -521,8 +631,11 @@ def load_input(filename='input'):
                 elif 'mm-vdw-file' in s:
                     raise ValueError('mm-vdw-file requires mm-vdw=file')
         normalized[name] = n
+    if len({single_method(normalized[k]['transfer-integrals-method'])
+            for k in ('two-mol', 'two-fragment') if k in normalized}) > 1:
+        raise ValueError('use the same transfer method for two-mol and two-fragment or run them separately')
     if ('two-mol' in normalized and 'one-mol' in normalized and
-            normalized['two-mol']['transfer-integrals-method'] != ['pod2'] and
+            needs_monomers(normalized['two-mol']) and
             not normalized['two-mol']['use-qmmm'] and not normalized['one-mol']['use-qmmm']):
         for key in ('method', 'basis-set', 'auxbasis', 'grid-level', 'conv-tol'):
             if str(normalized['two-mol'][key]).lower() != str(normalized['one-mol'][key]).lower():
@@ -535,7 +648,7 @@ def load_input(filename='input'):
                 mapping[FRAGMENT_EXTRACTION] = mapping.pop(EXTRACTION)
     if budget is not None:
         normalized[resources.SECTION] = resources.normalize(budget)
-    return WorkflowInput(path, hashlib.sha256(raw).hexdigest(), normalized, inactive, switches)
+    return WorkflowInput(path, hashlib.sha256(raw).hexdigest(), normalized, inactive, switches, selection=only)
 
 
 def scf_config(settings):

@@ -120,7 +120,7 @@ save_transfer_checkpoint(mf, "A.chk")
 
 输出模板保存的 Fock 矩阵直接用于 DIPRO，同时用完整 MO 展开作一致性核对。对仅有标准字段的原生 checkpoint，从完整、S 正交的 dimer MO 恢复 `F = S C diag(epsilon) C.T S`，再执行 DIPRO。截断虚轨道、破坏的 MO、坐标/基组不对应等都会被拒绝。恢复恒等式本身不是独立 SCF 收敛测试，结果明确区分保存 Fock 与恢复特征算符两种来源。
 
-此入口支持 `dipro`、受等价性/子空间检查约束的 `esid` 和单电子 `orbital_gmh`；ESID 还须明确 `assume_equivalent=true`。收敛 AB checkpoint 不能定义 frozen-density Hamiltonian，故此入口拒绝 `frozen_density`。各方法的物理定义见[转移积分理论说明](transfer-integrals.md)。分子检查点流程针对中性闭壳层 QM 区，外部点电荷须在量化阶段显式给定。
+检查点入口支持 `dipro`、`et_fmo`、`fo_dft`、`esid`、`orbital_gmh`、`orbital_fcd`、`moo` 及 POD 系列。ESID 须明确 `assume_equivalent=true`。FO-DFT 用正交化的单体占据空间新建一次算符，标准检查点需另给 `fo_xc`。`frozen_density` 使用独立 XYZ 入口。分子检查点流程针对中性闭壳层 QM 区，外部点电荷须在量化阶段显式给定。参见[转移积分方法和输入示例](site/transfer-methods.md)。
 
 ## 验证
 

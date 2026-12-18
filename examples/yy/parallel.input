@@ -1,0 +1,50 @@
+# 3 independent GPUs, 2 threads per process. Copy manifest.json from examples/quantum/methods.
+$device_source
+executor = local
+parallel_quantum = 1
+total_gpu = 3
+total_cpu = 6
+total_mem = 24GiB
+$end
+
+$one-mol
+do = 1
+input = manifest.json
+qc-engine = gpu-pyscf
+threads = 2
+gpu-count = 1
+method = b3lyp
+basis-set = 6-31G(d)
+grid-level = 1
+max-memory-mb = 4000
+$end
+
+$two-mol
+do = 1
+input = manifest.json
+qc-engine = gpu-pyscf
+threads = 2
+gpu-count = 1
+method = b3lyp
+basis-set = 6-31G(d)
+grid-level = 1
+max-memory-mb = 4000
+transfer-integrals-method = DIPRO
+carriers = hole
+$end
+
+$reorganization-energy
+do = 1
+input = manifest.json
+qc-engine = gpu-pyscf
+threads = 2
+gpu-count = 1
+method = b3lyp
+basis-set = 6-31G(d)
+grid-level = 1
+max-memory-mb = 4000
+re-method = 4-points
+environment = vacuum
+carriers = hole
+molecules = 1
+$end

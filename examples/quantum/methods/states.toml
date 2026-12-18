@@ -1,0 +1,8 @@
+schema_version = 1
+[input]
+data = "states.json"
+[calculation]
+methods = ["MSDFT2"]
+carriers = ["hole"]
+[output]
+file = "../../../build/transfer-demo/msdft2.json"

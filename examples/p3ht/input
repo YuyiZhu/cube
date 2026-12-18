@@ -1,0 +1,31 @@
+$charge-carrier
+do = 1
+get_dimers_monomers = 0
+one-mol = 0
+two-mol = 0
+reorganization-energy = 0
+kmc = 1
+$end
+$exciton
+do = 0
+$end
+$surface-hopping
+do = 0
+$end
+
+# 可选的 Python 重算。请复制到已生成 network.json 的目录。
+$kmc
+input = network.json
+output = python-kmc
+carriers = hole
+backend = python
+temperature = 300
+trajectories = 4096
+duration = 1e-9
+samples = 51
+seed = 20261216
+fit-start = 0.5
+relative-tolerance = 0.15
+trace-trajectories = 0
+max-events = 10000000
+$end

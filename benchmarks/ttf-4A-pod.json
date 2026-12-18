@@ -1,0 +1,278 @@
+{
+  "molecule": "tetrathiafulvalene",
+  "geometry": "cofacial",
+  "distance_angstrom": 4.0,
+  "monomer": "https://raw.githubusercontent.com/oziogos/pyAOMlite/main/single_molecules/TTF.xyz",
+  "calculation": {
+    "pyscf": "2.15.0",
+    "method": "PBE",
+    "basis": "gth-dzvp",
+    "pseudo": "gth-pbe",
+    "auxbasis": "def2-universal-jkfit",
+    "grid_level": 1,
+    "conv_tol": 1e-09,
+    "threads": 1,
+    "scf_restarted": true
+  },
+  "energy_hartree": -154.35993952703564,
+  "results": {
+    "pod": {
+      "hole": {
+        "status": "ok",
+        "coupling_ev": [
+          [
+            0.195309595320208
+          ]
+        ],
+        "coupling_mev": [
+          [
+            195.309595320208
+          ]
+        ],
+        "scalar_magnitude_ev": 0.195309595320208,
+        "orbital_indices_a": [
+          25
+        ],
+        "orbital_indices_b": [
+          25
+        ],
+        "neutral_reference_occupied": [
+          26,
+          26
+        ],
+        "orbital_energies_a_ev": [
+          -3.724519924573489
+        ],
+        "orbital_energies_b_ev": [
+          -3.72452050074689
+        ],
+        "pair_overlap": [
+          [
+            0.0
+          ]
+        ],
+        "raw_hamiltonian_hartree": [
+          [
+            0.007177495302027544
+          ]
+        ],
+        "orthogonalization": "global_ao_lowdin",
+        "density": "converged_dimer"
+      },
+      "electron": {
+        "status": "ok",
+        "coupling_ev": [
+          [
+            -0.05263808824227988
+          ]
+        ],
+        "coupling_mev": [
+          [
+            -52.638088242279885
+          ]
+        ],
+        "scalar_magnitude_ev": 0.05263808824227988,
+        "orbital_indices_a": [
+          26
+        ],
+        "orbital_indices_b": [
+          26
+        ],
+        "neutral_reference_occupied": [
+          26,
+          26
+        ],
+        "orbital_energies_a_ev": [
+          -1.6747132798109436
+        ],
+        "orbital_energies_b_ev": [
+          -1.6747137369132874
+        ],
+        "pair_overlap": [
+          [
+            0.0
+          ]
+        ],
+        "raw_hamiltonian_hartree": [
+          [
+            -0.001934414079591227
+          ]
+        ],
+        "orthogonalization": "global_ao_lowdin",
+        "density": "converged_dimer"
+      }
+    },
+    "pod2l": {
+      "hole": {
+        "status": "ok",
+        "coupling_ev": [
+          [
+            0.19803108974294878
+          ]
+        ],
+        "coupling_mev": [
+          [
+            198.03108974294878
+          ]
+        ],
+        "scalar_magnitude_ev": 0.19803108974294878,
+        "orbital_indices_a": [
+          25
+        ],
+        "orbital_indices_b": [
+          25
+        ],
+        "neutral_reference_occupied": [
+          26,
+          26
+        ],
+        "orbital_energies_a_ev": [
+          -3.758833168488849
+        ],
+        "orbital_energies_b_ev": [
+          -3.758833560194324
+        ],
+        "pair_overlap": [
+          [
+            -0.047898736175640444
+          ]
+        ],
+        "raw_hamiltonian_hartree": [
+          [
+            0.01387728344949987
+          ]
+        ],
+        "orthogonalization": "pairwise_lowdin",
+        "density": "converged_dimer"
+      },
+      "electron": {
+        "status": "ok",
+        "coupling_ev": [
+          [
+            -0.05282958185807566
+          ]
+        ],
+        "coupling_mev": [
+          [
+            -52.82958185807566
+          ]
+        ],
+        "scalar_magnitude_ev": 0.05282958185807566,
+        "orbital_indices_a": [
+          26
+        ],
+        "orbital_indices_b": [
+          26
+        ],
+        "neutral_reference_occupied": [
+          26,
+          26
+        ],
+        "orbital_energies_a_ev": [
+          -1.6785846192859364
+        ],
+        "orbital_energies_b_ev": [
+          -1.6785850638408433
+        ],
+        "pair_overlap": [
+          [
+            0.013358219932262412
+          ]
+        ],
+        "raw_hamiltonian_hartree": [
+          [
+            -0.0027651314884509113
+          ]
+        ],
+        "orthogonalization": "pairwise_lowdin",
+        "density": "converged_dimer"
+      }
+    },
+    "pod2gs": {
+      "hole": {
+        "status": "ok",
+        "coupling_ev": [
+          [
+            0.1978037984183621
+          ]
+        ],
+        "coupling_mev": [
+          [
+            197.8037984183621
+          ]
+        ],
+        "scalar_magnitude_ev": 0.1978037984183621,
+        "orbital_indices_a": [
+          25
+        ],
+        "orbital_indices_b": [
+          25
+        ],
+        "neutral_reference_occupied": [
+          26,
+          26
+        ],
+        "orbital_energies_a_ev": [
+          -3.758833168488849
+        ],
+        "orbital_energies_b_ev": [
+          -3.758833560194324
+        ],
+        "pair_overlap": [
+          [
+            -0.047898736175640444
+          ]
+        ],
+        "raw_hamiltonian_hartree": [
+          [
+            0.01387728344949987
+          ]
+        ],
+        "orthogonalization": "pairwise_gram_schmidt_keep_a",
+        "density": "converged_dimer"
+      },
+      "electron": {
+        "status": "ok",
+        "coupling_ev": [
+          [
+            -0.052824871108107734
+          ]
+        ],
+        "coupling_mev": [
+          [
+            -52.824871108107736
+          ]
+        ],
+        "scalar_magnitude_ev": 0.052824871108107734,
+        "orbital_indices_a": [
+          26
+        ],
+        "orbital_indices_b": [
+          26
+        ],
+        "neutral_reference_occupied": [
+          26,
+          26
+        ],
+        "orbital_energies_a_ev": [
+          -1.6785846192859364
+        ],
+        "orbital_energies_b_ev": [
+          -1.6785850638408433
+        ],
+        "pair_overlap": [
+          [
+            0.013358219932262412
+          ]
+        ],
+        "raw_hamiltonian_hartree": [
+          [
+            -0.0027651314884509113
+          ]
+        ],
+        "orthogonalization": "pairwise_gram_schmidt_keep_a",
+        "density": "converged_dimer"
+      }
+    }
+  }
+}

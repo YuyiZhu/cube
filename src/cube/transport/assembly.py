@@ -8,6 +8,34 @@ from .xtp_rates import DEFAULT_PAIR_MODEL, directional_inner_ev, pair_reorganiza
 HARTREE_EV=27.211386245981
 
 
+def checked_task_output(name, result, path, manifest, sources):
+    """Check the source used by a QC stage of this run before consuming it."""
+    if not result:
+        return {}
+    expected = {'sha256': sources[str(Path(path).resolve())], 'frame': manifest.get('frame')}
+    if result.get('geometry_source') != expected:
+        raise ValueError(f'${name} geometry source or frame differs from the KMC snapshot '
+                         f'{path} (frame {expected["frame"]})')
+    return result
+
+
+def _check_reorganization_geometry(monomer, result):
+    """Compare the starting QM geometry, allowing translation and XYZ rounding."""
+    from cube.quantum.geometry import normalize_atoms
+    request = result.get('input', {})
+    if not isinstance(request, dict) or 'atoms' not in request or not {'elements', 'coordinates_angstrom'} <= monomer.keys():
+        return False  # Older results or manifests may carry only molecule IDs.
+    expected = normalize_atoms(zip(monomer['elements'], monomer['coordinates_angstrom'], strict=True))
+    actual = normalize_atoms(request['atoms'])
+    elements, xyz = zip(*expected)
+    symbols, positions = zip(*actual)
+    if tuple(map(str.lower, elements)) == tuple(map(str.lower, symbols)):
+        shift = np.asarray(positions) - np.asarray(xyz)
+        if np.allclose(shift, shift.mean(axis=0), atol=1e-5, rtol=0):
+            return True
+    raise ValueError(f'reorganization input geometry differs from the KMC snapshot for site {monomer["id"]}')
+
+
 def assemble(manifest_path,couplings_path,reorganization,settings,sources, *, manifest=None):
     from .runner import read_source
     if manifest is None:
@@ -19,6 +47,12 @@ def assemble(manifest_path,couplings_path,reorganization,settings,sources, *, ma
             manifest = read_source(manifest_path, sources)
     if manifest.get('schema') not in ('cube-dimers-1','wren-dimers-2','wren-geometry/1','wren-geometry/2') or manifest.get('coordinate_unit')!='Angstrom':
         raise ValueError('KMC assembly requires one Angstrom extraction manifest per calculation')
+    if manifest['schema'] == 'wren-dimers-2' and 'monomers.zip' in manifest.get('output_sha256', {}):
+        # The XYZ manifest stores only member names. load_frame also checks
+        # the zip digest before using its atom coordinates.
+        from cube.workflow.frame_geometry import load_frame
+        manifest = load_frame(manifest_path, manifest)
+        sources[str((Path(manifest_path).parent/'monomers.zip').resolve())] = manifest['output_sha256']['monomers.zip']
     ids=[str(m['id']) for m in manifest['monomers']]
     if len(ids)!=len(set(ids)):raise ValueError('duplicate monomer IDs in KMC manifest')
     positions={}
@@ -35,17 +69,22 @@ def assemble(manifest_path,couplings_path,reorganization,settings,sources, *, ma
         sources.update({manifest['provenance']['settings'][key]:value
                         for key,value in manifest['provenance']['sha256'].items()})
     if isinstance(reorganization,(str,Path)):
+        from cube.workflow.reorganization_task import resolve_reorganization_index
         index_path=Path(reorganization)
-        reorganization=read_source(index_path,sources)
-        reorganization={str(k):str((index_path.parent/v).resolve()) for k,v in reorganization.items()}
+        reorganization=resolve_reorganization_index(index_path, read_source(index_path,sources))
     records={}
-    for identity in ids:
+    geometry_checked = 0
+    for identity, monomer in zip(ids, manifest['monomers'], strict=True):
         if identity not in reorganization:raise ValueError(f'missing reorganization result for site {identity}')
         path=reorganization[identity]
         if isinstance(path,dict):path=path['output']
         result=read_source(path,sources)
         if result.get('schema')!='cube-reorganization-1' or result.get('status')!='completed':
             raise ValueError('KMC requires completed cube four-point results')
+        geometry_checked += _check_reorganization_geometry(monomer, result)
+        for carrier in settings['carriers']:
+            if carrier not in result.get('results', {}):
+                raise ValueError(f'missing {carrier} reorganization result for site {identity}')
         records[identity]=result
     imported = {}
     if settings['site-energy-model'] == 'dos':
@@ -87,6 +126,10 @@ def assemble(manifest_path,couplings_path,reorganization,settings,sources, *, ma
         if identity not in by_pair:raise ValueError(f'missing coupling for dimer {identity}')
         row=by_pair[identity]
         if str(row['mol_i'])!=a or str(row['mol_j'])!=b:raise ValueError('coupling CSV and manifest molecule IDs disagree')
+        if row.get('core_min_angstrom') and pair.get('core_min_angstrom') is not None:
+            distance = float(row['core_min_angstrom'])
+            if not np.isfinite(distance) or not np.isclose(distance, float(pair['core_min_angstrom']), rtol=0, atol=1e-3):
+                raise ValueError(f'coupling CSV core_min_angstrom differs from the KMC snapshot for pair {identity}')
         coupling={};lambdas={}
         for carrier,column in (('hole','VH_meV'),('electron','VL_meV')):
             if carrier not in settings['carriers']:continue
@@ -101,6 +144,7 @@ def assemble(manifest_path,couplings_path,reorganization,settings,sources, *, ma
             'sites':sites,'pairs':pairs,'provenance':{'scope':'static_snapshot_single_carrier',
             'frame':manifest.get('frame'),'position_definition':'whole_molecule_geometric_center_in_material',
             'site_energy_model':settings['site-energy-model'],
+            'reorganization_geometries_checked':geometry_checked,
             'pair_reorganization_model':pair_model,
             'site_four_point_relaxation_ev':site_terms,
             'outer_sphere_relaxation':False,'source_sha256':dict(sources)}}

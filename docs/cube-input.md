@@ -9,9 +9,11 @@
 
 ```bash
 uv sync --locked --extra workflow
-./cube input --plan                   # 解析/检查路径并显示任务顺序，不探测 GPU
-./cube input --only get_dimers_monomers         # 只提取，本次真实数据已经实测
-./cube input --only one-mol --only two-mol --only reorganization-energy --resume
+uv run --no-sync cube input --plan
+uv run --no-sync cube input --check
+uv run --no-sync cube input --only get_dimers_monomers_fragments
+# 如果主入口已启用并配好量化环境，可选择需要的子模块
+uv run --no-sync cube input --only one-mol --only two-mol --only reorganization-energy --resume
 ```
 
 GPU 量化再安装可选 GPU 环境，原有 CUDA 13 验证条件继续适用：
@@ -21,7 +23,7 @@ uv sync --locked --extra workflow --extra quantum-cuda13
 uv run --locked --extra workflow --extra quantum-cuda13 cube input --resume
 ```
 
-仓库启动文件在没有激活其他虚拟环境时使用本仓库 `.venv/bin/python`；也可以在已激活环境中运行。只有提取时不会导入 PySCF/CuPy。`--plan` 只依赖标准库，不读取轨迹或启动量化。
+源码脚本 `./cube` 使用当前 `PATH` 中的 Python。`uv run --no-sync cube` 使用已经同步好的项目环境。`--plan` 显示路由，`--check` 核对执行依赖及已有的参数网络。两者均不执行量化或动力学轨迹。
 
 全局资源段与各模块分卡示例见[控制文件与资源分配](site/workflow.md#device-source)。
 
@@ -81,20 +83,21 @@ $end
 
 ## 顶层计算入口与模块路由
 
-控制文件最前面的 `$charge-carrier`、`$exciton`、`$surface-hopping` 是主模块，负责组织计算流程；下面的提取、单体、dimer、重组能等是可复用子模块，也可独立执行。
+主入口 `$charge-carrier`、`$exciton`、`$surface-hopping` 和 `$density-of-states` 负责组织计算流程。结构提取、单体、二聚体、重组能等子模块也可以独立执行。
 
 | 所在层 | `do=1` | `do=0` | 省略 `do` |
 |---|---|---|---|
 | 主模块 | 请求完整计算流程 | 不运行该主模块 | 关闭 |
 | 子模块 | 独立请求执行，无需主模块开启 | 禁用该子模块，主流程也不隐式启用 | 自动调度，兼容已有控制文件 |
 
-所有 `do` 严格接受 `0/1`。普通运行的任务是主流程需求与独立子模块请求的并集，同一子模块只执行一次。三个主模块全部关闭时，子模块 `do=1` 仍有效；只有主模块全关且没有独立子模块请求时才不启动任务。关闭模块的数据路径和物理设置不验证，但未知字段、重复字段、错误 `do` 等语法问题仍报告。
+所有 `do` 严格接受 `0/1`。普通运行的任务是主流程需求与独立子模块请求的并集，同一子模块只执行一次。所有主模块关闭时，子模块 `do=1` 仍有效；只有主模块全关且没有独立子模块请求时才不启动任务。关闭模块的数据路径和物理设置不验证，但未知字段、重复字段、错误 `do` 等语法问题仍报告。
 
 | 主模块 | 当前自动组织的子模块 | 完整求解状态 |
 |---|---|---|
-| `$charge-carrier` | 提取、单体、dimer/转移积分、重组能、kmc | 本分支已支持静态零场单载流子 KMC 和迁移率诊断 |
-| `$exciton` | 结构提取 | 激发态参数、激子耦合与扩散求解尚未接通 |
-| `$surface-hopping` | 结构提取、`surface-hopping-dynamics` | 本分支支持模型 FSSH；真实材料量化／输运尚未接通 |
+| `$charge-carrier` | 提取、单体、分子或片段对、重组能、kmc | 零场和有限场单载流子、迁移率、陷阱与首次俘获 |
+| `$exciton` | 提取、`exciton-transport` | 有向单激子 KMC、衰变和猝灭、寿命、位移与小网络对照 |
+| `$surface-hopping` | 提取、`surface-hopping-dynamics` | Tully、LVC、固定基片段及 FOB-SH 支持 CPU/CUDA，PySCF SA-CASSCF 仅支持 CPU |
+| `$density-of-states` | `dos` | [态密度、投影与电容](site/dos-guide.md) |
 
 主模块内部可按模块名写 0/1 选择，例如 charge-carrier 内 `one-mol=0`、`kmc=1`。子模块 do=1 是另外的独立请求，不被主模块内的 0 取消。
 
@@ -131,9 +134,11 @@ $end
 - 独立子模块成功时正常结束，退出码为 0；不会执行未请求的迁移率、激子或 surface-hopping 求解器。
 - 载流子只准备参数时为 `prepared` / `kmc_not_requested`；请求 KMC 后按统计诊断报告 completed 或 partial，详见 [载流子流程](charge-carrier.md)。
 - 主模块的必需依赖被禁用且没有已有数据时，应补充输入或开启依赖；不静默跳过后宣称完整求解成功。
-- 激子／surface-hopping 的完整求解能力以相应分支为准；独立基础模块的执行不依赖这些完整求解器是否已实现。
+- `--only` 选定的模块才需要有效的数据路径。显式请求独立执行的子模块仍遵循上述选择规则，所有段都要满足语法约束。
 
-本分支的 `$surface-hopping-dynamics` 同样接受 `do`、`input = dynamics.toml`、可选 `output = directory`。主模块关闭而此模块 `do=1` 时只运行模型 FSSH；完整 surface-hopping 主模块请求缺少或禁用 dynamics 时会在科学计算前报错。详见 [模型使用说明](surface-hopping.md)。
+`$exciton-transport` 的 `input` 指向激子网络 TOML。`output` 覆盖 TOML 中的目录。只运行子模块可以参考 [单向猝灭控制文件](../examples/exciton/input-quenching)，从主入口运行用 [周期链控制文件](../examples/exciton/input)。计算步骤、参数表、MD 转换和完整性检查见[激子传输](site/exciton.md)。
+
+同样，`$surface-hopping-dynamics` 的 `input` 指向动力学 TOML，`output` 指定输出目录。选择任一动力学主入口时，若缺少或禁用该入口必需的动力学子模块，程序会在运行前报错。参见[片段模型与量化驱动的表面跳跃](site/fragment-hopping.md)。
 
 新增主模块在 `workflow/calculations.py` 注册自动组织的模块和 solver；基础子模块仍可被任何主模块复用或单独执行。分支与接口说明见 [开发说明](development-branches.md)。
 
@@ -185,11 +190,17 @@ python scripts/xyz2gjf.py frame2000.mol8 mol8.gjf --root mol
 
 同一个真空单体只算一次。量化时从归档坐标还原并居中，pair 的两个片段与 dimer 在共同坐标框架内；对单体 checkpoint 只允许经逐原子检查的**整体平移**，保留 MO/Fock 并记录源 SHA256，不能通过该功能旋转、优化或改变单体内部构型。嵌入 Hamiltonian 不在这项平移复用的范围。
 
-默认 `transfer-integrals-method = DIPRO`，也可逗号选择 `ESID`、`orbital_gmh`；ESID 还须明确 `assume-equivalent = true` 并通过适用性检查。`carriers = hole,electron` 可选择载流子。逐 pair 结果是 JSON；汇总 `qc/two-mol/transfer_integrals.csv` 的 VH/VL 单位为 meV。一维 DIPRO 值按固定显示轨道规范保留符号，多轨道子空间不压成标量，CSV 留空并保留 JSON 矩阵。
+默认 `transfer-integrals-method = DIPRO`，每次只写一个方法名，例如 `ET-FMO`。ESD（ESID）须明确 `assume-equivalent = true` 并通过适用性检查。`carriers = hole,electron` 选择载流子。逐对 `transfer.json` 保留所选方法的结果。汇总 `qc/two-mol/transfer_integrals.csv` 的 VH/VL 取同一方法的值，单位 meV。多轨道矩阵不会压成标量，CSV 对应列留空。`method-data-dir` 启用外部矩阵、局域态或 AOM 输入。参见[方法表和算例](site/transfer-methods.md)。
 
 大体系可在 one-mol/重组能中用 `molecules = 1,2`，two-mol 中用 `dimers = 1_8_img_0_-1_0` 选择任务；未给选择时计算全部。各段还可用 `input = path/to/manifest.json` 读取此前提取，单体与重组能也可用 `xyz = A.xyz,B.xyz` 独立运行。数据源可独立于本次提取。
 
 输出保存 `.chk`、`.log`、`.status.json`。SCF/优化失败会写失败状态，不把旧 checkpoint 当成成功。`--resume` 核对任务几何/设置/版本及成功输出哈希，优化 trace 或 checkpoint 改变时拒绝复用。更改任务物理设置应选择新的输出位置。
+
+## FOB-SH 单载流子动力学
+
+`$surface-hopping-dynamics` 的 `input` 可指向 [fob-sh.toml](../examples/surface-hopping/fob-sh.toml)。选择 `[model]` 下的 `type = "fob-sh"` 后，输入一帧全原子 XYZ 和片段轨道、力场参数。在仓库根目录运行 `uv run --no-sync cube examples/surface-hopping/fob-sh.input`。详见 [FOB-SH 教程](site/fob-sh.md)。
+
+在 `$surface-hopping-dynamics` 里指定 `backend = cuda` 即可切换到 GPU。默认使用一张卡，每卡最多同时推进 32 条轨迹。用 `gpu-count` 和 `batch-size` 覆盖这两个值。总轨迹数在 TOML 的 `[dynamics]` 中设置。参见 [GPU 示例与实测](site/surface-cuda.md)。
 
 ## Vacuum 四点法
 
@@ -200,6 +211,20 @@ lambda = [Eq(R0) - Eq(Rq)] + [E0(Rq) - E0(R0)]
 ```
 
 MD 瞬时坐标只作为优化起点。geomeTRIC 在 CPU 控制优化；GPU 模式的每步能量/梯度来自 GPU4PySCF，并明确传回优化器。默认 `opt-maxsteps = 100`；SCF 或优化不收敛时不报告成功的重组能。保存优化 XYZ、逐步坐标/梯度、四个 Hartree 能量、两项松弛能及 eV 总和，另记录开壳层自旋平方。负松弛项超出 1e-5 eV 容差时拒绝给出成功结果，不取绝对值掩盖问题。未执行频率分析来证明所得驻点一定是全局极小值。
+
+### 开壳层梯度显存不足时如何续算
+
+如果 SCF 已经收敛，随后在 GPU4PySCF 1.9.1 的 `df/grad/uhf.py` 中计算交换项梯度时显存不足，可以给本次运行单独准备一个较小分块的后端。以下命令须使用原计算的 Python 环境，在原任务结束后执行。第一行只执行一次，目标目录须为新目录。
+
+```bash
+uv run --no-sync python scripts/prepare_gpu_gradient.py "$PWD/build/gradient-4g"
+PYTHONPATH="$PWD/build/gradient-4g${PYTHONPATH:+:$PYTHONPATH}" \
+  uv run --no-sync cube input --only reorganization-energy --resume
+```
+
+脚本校验原始梯度源码的 SHA-256，在独立副本内将 UHF/UKS 密度拟合梯度的可变工作区预算上限设为 4 GiB。固定张量、临时数组、SCF 等仍需额外显存。`max-memory-mb` 控制主机内存。日志中的 `[cube UHF gradient]` 打印分块大小，副本的 `provenance.json` 记录原版与修改版校验值。保留此记录与计算日志，便于复现。若源码不匹配，脚本会停止。
+
+多帧并行时，每一帧使用独立的输出目录和一张 Slurm 分配的 GPU。可共用同一份准备好的后端。用 `--resume` 复用通过哈希校验的中性态优化和单点，未收敛的阴离子优化从中性态几何重新开始。确认阴离子梯度写入 `anion.trace.json` 后，仍须等待优化和四个单点完成。
 
 ## 冻结 MM 的 QM/MM 四点法
 

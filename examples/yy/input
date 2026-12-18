@@ -1,0 +1,20 @@
+# Run inside the two-GPU allocation in run.sbatch.
+$device_source
+executor = local
+total_cpu = 4
+total_gpu = 2
+total_mem = 16GiB
+$end
+
+$one-mol
+do = 1
+xyz = h2-1.xyz,h2-2.xyz,h2-3.xyz,h2-4.xyz
+qc-engine = gpu-pyscf
+method = b3lyp
+basis-set = 6-31G(d)
+auxbasis = def2-universal-jkfit
+grid-level = 1
+gpu-count = 2
+threads = 2
+max-memory-mb = 4000
+$end

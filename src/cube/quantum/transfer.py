@@ -20,7 +20,7 @@ import time
 import numpy as np
 
 from .coupling import ApplicabilityError, energy_splitting, gmh, host, lowdin
-from .config import METHODS, SCFConfig  # retain the existing transfer.py public imports
+from .config import METHODS, POD_METHODS, SCFConfig, canonical, single_method, check_scales, pod_only
 from .geometry import normalize_fragment as _atoms, read_xyz as read_xyz
 
 
@@ -35,9 +35,25 @@ def _versions():
     return versions
 
 
+def fo_density(mfa, mfb, metric, xp):
+    """Neutral H(2n)@DA variant. Orthogonalize the entire occupied space."""
+    occupied = [xp.asarray(m.mo_coeff)[:, xp.asarray(m.mo_occ) > 0] for m in (mfa, mfb)]
+    na, nb = (a.shape[0] for a in occupied)
+    count = occupied[0].shape[1]
+    c = xp.zeros((na+nb, count+occupied[1].shape[1]))
+    c[:na, :count], c[na:, count:] = occupied
+    gram = c.T @ metric @ c
+    eig = xp.linalg.eigvalsh(gram)
+    if float(eig[0]) <= 1e-8*float(eig[-1]):
+        raise ApplicabilityError('linearly dependent occupied fragment orbitals in FO-DFT')
+    # Identical to 2 (C G^-1/2) (C G^-1/2)^T without constructing the square root.
+    dm = 2*c @ xp.linalg.solve(gram, c.T)
+    return (dm + dm.T)/2
+
+
 def calculate_transfer(fragment_a, fragment_b, *, config=None, methods=('dipro',),
                        carriers=('hole', 'electron'), assume_equivalent=False,
-                       orbital_indices=None):
+                       orbital_indices=None, moo_scale_ev=None):
     """Compute couplings; explicit orbital_indices map carrier -> (A indices, B indices).
 
     Orbital indices are zero-based in the isolated fragment MO order for DIPRO
@@ -51,9 +67,10 @@ def calculate_transfer(fragment_a, fragment_b, *, config=None, methods=('dipro',
     started = time.perf_counter()
     config = config or SCFConfig()
     config.validate()
-    methods, carriers = tuple(methods), tuple(carriers)
-    if not methods or len(set(methods)) != len(methods) or any(m not in METHODS for m in methods):
-        raise ValueError(f'methods must be a nonempty unique selection from {METHODS}')
+    methods, carriers = tuple(map(canonical, methods)), tuple(carriers)
+    if single_method(methods) not in METHODS:
+        raise ValueError(f'select one method from {METHODS}')
+    check_scales(moo_scale_ev or {}, methods, carriers)
     if not carriers or len(set(carriers)) != len(carriers) or any(c not in ('hole', 'electron') for c in carriers):
         raise ValueError('carriers must select hole and/or electron without duplicates')
     if type(assume_equivalent) is not bool:
@@ -98,6 +115,7 @@ def calculate_transfer(fragment_a, fragment_b, *, config=None, methods=('dipro',
         mf = mol.RHF() if config.xc.lower() == 'hf' else mol.RKS(xc=config.xc)
         mf = mf.density_fit(auxbasis=config.auxbasis)
         mf.conv_tol, mf.max_cycle = config.conv_tol, config.max_cycle
+        mf.conv_tol_grad = min(math.sqrt(config.conv_tol), 1e-7)
         mf.direct_scf_tol = 1e-13
         if hasattr(mf, 'grids'):
             mf.grids.level = config.grid_level
@@ -122,13 +140,13 @@ def calculate_transfer(fragment_a, fragment_b, *, config=None, methods=('dipro',
         return mf
 
     mfa = mfb = None
-    if methods != ('pod2',):
+    if not pod_only(methods):
         ma, mb = molecule(a), molecule(b)
         na, nb = ma.nao_nr(), mb.nao_nr()
         if md.nao_nr() != na+nb or md.aoslice_by_atom()[len(a)-1, 3] != na:
             raise ValueError('fragment/dimer AO mapping is inconsistent')
         mfa, mfb = run(ma, 'fragment_a'), run(mb, 'fragment_b')
-    need_dimer = any(m != 'frozen_density' for m in methods)
+    need_dimer = bool(set(methods) - {'frozen_density', 'fo_dft', 'moo'})
     mfd = run(md, 'dimer') if need_dimer else mean_field(md)
     s = xp.asarray(mfd.get_ovlp())
     if mfa is not None and not (xp.allclose(s[:na, :na], xp.asarray(mfa.get_ovlp()), atol=1e-11, rtol=1e-10) and xp.allclose(s[na:, na:], xp.asarray(mfb.get_ovlp()), atol=1e-11, rtol=1e-10)):
@@ -136,6 +154,12 @@ def calculate_transfer(fragment_a, fragment_b, *, config=None, methods=('dipro',
     operators = {}
     if need_dimer:
         operators['dipro'] = xp.asarray(mfd.get_fock(dm=mfd.make_rdm1()))
+    if 'fo_dft' in methods:
+        sync()
+        t = time.perf_counter()
+        operators['fo_dft'] = xp.asarray(mfd.get_fock(dm=fo_density(mfa, mfb, s, xp)))
+        sync()
+        timings['fo_dft_fock'] = time.perf_counter()-t
     if 'frozen_density' in methods:
         sync()
         t = time.perf_counter()
@@ -154,19 +178,21 @@ def calculate_transfer(fragment_a, fragment_b, *, config=None, methods=('dipro',
                               methods=methods, carriers=carriers,
                               assume_equivalent=assume_equivalent, orbital_indices=orbital_indices,
                               xp=xp, scf_records=scf_records, timings=timings, started=started,
-                              device=device, gpu_runtime=gpu_runtime, a=a, b=b)
+                              device=device, gpu_runtime=gpu_runtime, a=a, b=b, moo_scale_ev=moo_scale_ev)
 
 
 def _evaluate_transfer(mfa, mfb, mfd, operators, s, *, config, methods, carriers,
                        assume_equivalent, orbital_indices, xp, scf_records, timings,
-                       started, device, gpu_runtime, a, b, ao_order=None, atom_groups=None):
+                       started, device, gpu_runtime, a, b, ao_order=None, atom_groups=None,
+                       moo_scale_ev=None):
     """Shared projection algebra for live SCF and saved complete MO data."""
     from pyscf.data.nist import HARTREE2EV
+    single_method(methods)
     md = mfd.mol
-    legacy_methods = tuple(m for m in methods if m != 'pod2')
+    legacy_methods = tuple(m for m in methods if m not in POD_METHODS)
     if legacy_methods:
         na, nb = mfa.mol.nao_nr(), mfb.mol.nao_nr()
-    need_dimer = any(m != 'frozen_density' for m in methods)
+    need_dimer = 'dipro' in operators
 
     def sync():
         if config.backend == 'gpu':
@@ -208,7 +234,34 @@ def _evaluate_transfer(mfa, mfb, mfd, operators, s, *, config, methods, carriers
             projected[name], effective[name] = h, eff
         results = {}
         for method in legacy_methods:
-            if method in ('dipro', 'frozen_density'):
+            if method == 'et_fmo':
+                # HAB79 ET-FMO. Apply Valeev's two-orbital correction per pair.
+                # DIPRO instead orthogonalizes the entire selected manifold.
+                raw = host(projected['dipro'])*HARTREE2EV
+                cross = host(overlap[:n_a, n_a:])
+                if np.any(1-cross**2 <= 1e-8):
+                    raise ApplicabilityError('singular ET-FMO frontier orbital pair')
+                ea, eb = np.diag(raw)[:n_a, None], np.diag(raw)[None, n_a:]
+                hab = raw[:n_a, n_a:]
+                denom = 1-cross**2
+                values = (hab-cross*(ea+eb)/2)/denom
+                center = ((ea+eb)/2-cross*hab)/denom
+                offset = (ea-eb)/(2*np.sqrt(denom))
+                results[method] = dict(status='ok', coupling_ev=values.tolist(),
+                    coupling_mev=(values*1000).tolist(),
+                    scalar_magnitude_ev=float(abs(values[0, 0])) if values.size == 1 else None,
+                    pair_overlap=cross.tolist(), raw_hamiltonian_ev=raw.tolist(),
+                    site_a_ev=(center+offset).tolist(), site_b_ev=(center-offset).tolist(),
+                    density='converged_dimer', orthogonalization='pairwise_lowdin')
+                continue
+            if method == 'moo':
+                scale = moo_scale_ev[carrier]
+                values = host(overlap[:n_a, n_a:]) * scale
+                results[method] = dict(status='ok', scale_ev=scale,
+                                       coupling_ev=values.tolist(), coupling_mev=(1000*values).tolist(),
+                                       scalar_magnitude_ev=float(abs(values[0, 0])) if values.size == 1 else None)
+                continue
+            if method in ('dipro', 'frozen_density', 'fo_dft'):
                 block = effective[method][:n_a, n_a:]*HARTREE2EV
                 values = host(block)
                 results[method] = {
@@ -219,7 +272,8 @@ def _evaluate_transfer(mfa, mfb, mfd, operators, s, *, config, methods, carriers
                     'singular_values_ev': host(xp.linalg.svd(block, compute_uv=False)).tolist(),
                     'raw_hamiltonian_hartree': host(projected[method]).tolist(),
                     'orthogonal_hamiltonian_hartree': host(effective[method]).tolist(),
-                    'density': 'converged_dimer' if method == 'dipro' else 'sum_isolated_neutral_fragments',
+                    'density': {'dipro': 'converged_dimer', 'frozen_density': 'sum_isolated_neutral_fragments',
+                                'fo_dft': 'neutral_orthogonalized_occupied_fragments'}[method],
                 }
                 continue
             try:
@@ -242,6 +296,17 @@ def _evaluate_transfer(mfa, mfb, mfd, operators, s, *, config, methods, carriers
                                              equivalent=assume_equivalent,
                                              tolerance=config.site_tolerance_ev/HARTREE2EV)
                     details = {'equivalent_fragment_assumption': assume_equivalent}
+                elif method == 'orbital_fcd':
+                    # Mulliken difference of populations P_A-P_B, symmetrized in AO space.
+                    signs = xp.ones(na+nb)
+                    signs[na:] = -1.
+                    q = host(pair_coeff.T @ ((signs[:, None]+signs[None, :])*s/2) @ pair_coeff)
+                    contrast = math.hypot(q[1,1]-q[0,0], 2*q[0,1])
+                    if contrast <= 1e-10:
+                        raise ApplicabilityError('orbital FCD undefined: no fragment charge contrast')
+                    value = abs(float((energies[1]-energies[0])*q[0,1]))/contrast
+                    details = dict(approximation='orbital_Mulliken_population_difference',
+                                   population_difference=q.tolist())
                 else:
                     # AO position integrals use CPU libcint; SCF and projection are GPU
                     # when requested. Nuclear dipole is a common diagonal offset and
@@ -270,17 +335,22 @@ def _evaluate_transfer(mfa, mfb, mfd, operators, s, *, config, methods, carriers
                 raise RuntimeError('dimer Fock/MO projection residual exceeds 1e-6 Hartree')
         output[carrier] = {'orbital_indices_a': ia, 'orbital_indices_b': ib,
                            'fragment_overlap': host(overlap).tolist(), 'methods': results}
-    if 'pod2' in methods:
-        from .pod2 import project
+    pod_methods = tuple(m for m in methods if m in POD_METHODS)
+    if pod_methods:
+        from .pod2 import project_many
         if atom_groups is None:
             atom_groups = (list(range(len(a))), list(range(len(a), len(a)+len(b))))
-        pod = project(md, atom_groups, operators['dipro'], s, carriers, config, orbital_indices, xp, ao_order)
-        for carrier, result in pod.items():
-            output.setdefault(carrier, {'methods': {}})['methods']['pod2'] = result
+        pods = project_many(md, atom_groups, operators['dipro'], s, carriers, config,
+                            orbital_indices, xp, ao_order, methods=pod_methods)
+        for name, pod in pods.items():
+            for carrier, result in pod.items():
+                output.setdefault(carrier, {'methods': {}})['methods'][name] = result
     sync()
     request = {'fragment_a': a, 'fragment_b': b, 'config': asdict(config),
                'methods': methods, 'carriers': carriers, 'assume_equivalent': assume_equivalent,
                'orbital_indices': orbital_indices}
+    if moo_scale_ev:
+        request['moo_scale_ev'] = moo_scale_ev
     complete = all(r['status'] == 'ok' for c in output.values() for r in c['methods'].values())
     return {'schema': 'cube-transfer-1', 'status': 'completed' if complete else 'partial', 'input': request,
             'input_sha256': hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest(),

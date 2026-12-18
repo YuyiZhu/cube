@@ -1,0 +1,12 @@
+schema_version = 1
+[input]
+fragment_a = "../../../build/transfer-demo/et-fmo/1_2/a.chk"
+fragment_b = "../../../build/transfer-demo/et-fmo/1_2/b.chk"
+dimer = "../../../build/transfer-demo/et-fmo/1_2/ab.chk"
+[calculation]
+methods = ["FO-DFT"]
+carriers = ["hole", "electron"]
+threads = 2
+fo_grid_level = 2
+[output]
+file = "../../../build/transfer-demo/fo-dft.json"

@@ -1,6 +1,6 @@
 """Independent-trajectory FSSH with explicit forces and NAC momentum adjustment.
 
-Atomic units throughout; real molecular adiabatic or fixed diabatic inputs. Nuclear
+Atomic units throughout; real adiabatic, fixed or moving site bases. Nuclear
 velocity Verlet + unitary exponential-midpoint electronic substeps. Integrated
 population flux determines at most one hop at the end of a nuclear step. This
 is a finite-step approximation: both nuclear/electronic convergence are needed.
@@ -21,10 +21,26 @@ class AdiabaticFrame:
 
 def adiabatic_frame(provider, q, previous=None, gap_tolerance=1e-10):
     if hasattr(provider, 'evaluate_adiabatic'):
-        return provider.evaluate_adiabatic(q, previous)
+        # Moving-basis providers set their own near-degeneracy tolerance, but
+        # exact degeneracies have no unique energy-ordered active surface.
+        frame = provider.evaluate_adiabatic(q, previous)
+        e = frame.energies
+        if (e.ndim != 1 or len(e) < 2 or np.iscomplexobj(e) or not np.isfinite(e).all()
+                or np.any(np.diff(e) <= 0)):
+            raise ValueError('non-finite, unordered or degenerate adiabatic states')
+        return frame
+    if not np.isfinite(gap_tolerance) or gap_tolerance < 0:
+        raise ValueError('gap tolerance must be finite and nonnegative')
+    connection = cross = wavefunctions = None
+    diagnostics = {}
+    if hasattr(provider, 'evaluate_moving'):
+        if previous is not None and not isinstance(previous, AdiabaticFrame):
+            raise ValueError('moving basis needs a complete previous frame')
+        h, dh, connection, cross, wavefunctions, diagnostics = provider.evaluate_moving(q, previous)
+    else:
+        h, dh = provider.evaluate(q)
     if isinstance(previous, AdiabaticFrame):
         previous = previous.vectors
-    h, dh = provider.evaluate(q)
     if np.iscomplexobj(h) or np.iscomplexobj(dh):
         raise ValueError('complex Hamiltonians/SOC are not supported by this real-basis engine')
     h, dh = np.asarray(h, dtype=float), np.asarray(dh, dtype=float)
@@ -38,22 +54,39 @@ def adiabatic_frame(provider, q, previous=None, gap_tolerance=1e-10):
     energies, vectors = np.linalg.eigh(h)
     gaps = energies[None, :]-energies[:, None]
     off_diagonal = ~np.eye(n, dtype=bool)
-    if np.any(abs(gaps[off_diagonal]) <= gap_tolerance):
+    minimum_gap = float(np.min(np.diff(energies)))
+    if not np.isfinite(minimum_gap) or minimum_gap <= gap_tolerance:
         raise ValueError('degenerate/near-degenerate states require a local-diabatization provider')
+    minimum_overlap = 1.
     if previous is not None:
         if previous.shape != vectors.shape:
             raise ValueError('provider changed electronic state count')
-        overlaps = np.sum(previous*vectors, axis=0)
-        if np.min(abs(overlaps)) < .5:
-            raise RuntimeError('adiabatic state overlap too small; reduce nuclear timestep')
+        matrix = previous.T @ vectors if cross is None else previous.T @ cross @ vectors
+        overlaps = np.diag(matrix)
+        minimum_overlap = float(np.min(abs(overlaps)))
+        competitors = abs(matrix)
+        np.fill_diagonal(competitors, 0.)
+        competing = np.maximum(competitors.max(axis=0), competitors.max(axis=1))
+        if not np.isfinite(matrix).all() or minimum_overlap < .5 or np.any(abs(overlaps) <= competing + 1e-8):
+            raise RuntimeError('adiabatic states lose overlap/identity; reduce nuclear timestep')
         vectors *= np.where(overlaps < 0, -1., 1.)
     else:
         pivots = vectors[np.argmax(abs(vectors), axis=0), np.arange(n)]
         vectors *= np.where(pivots < 0, -1., 1.)
-    transformed = np.einsum('ai,abk,bj->ijk', vectors, dh, vectors)
+    # Use two sequential contractions for the atomistic n-site model.
+    transformed = np.einsum('ai,abk,bj->ijk', vectors, dh, vectors, optimize=connection is not None)
     nac = np.zeros_like(transformed)
     nac[off_diagonal] = transformed[off_diagonal]/gaps[off_diagonal, None]
-    return AdiabaticFrame(energies, vectors, transformed[np.arange(n), np.arange(n)], nac)
+    if connection is not None:
+        if (connection.shape != dh.shape or not np.isfinite(connection).all() or
+                not np.allclose(connection, -connection.swapaxes(0, 1), atol=1e-10, rtol=0)):
+            raise ValueError('invalid moving-basis derivative coupling')
+        # The basis derivative contributes to the NAC, not the energy gradient.
+        nac += np.einsum('ai,abk,bj->ijk', vectors, connection, vectors, optimize=True)
+        nac = .5*(nac-nac.swapaxes(0, 1))
+    diagnostics.update(minimum_gap_hartree=minimum_gap, minimum_adjacent_state_overlap=minimum_overlap)
+    return AdiabaticFrame(energies, vectors, transformed[np.arange(n), np.arange(n)], nac,
+                          wavefunctions=wavefunctions, diagnostics=diagnostics)
 
 
 def electronic_step(c, left, right, velocity, active, dt, substeps):
@@ -75,11 +108,21 @@ def electronic_step(c, left, right, velocity, active, dt, substeps):
         raise RuntimeError('active-state population vanished; reduce nuclear timestep')
     flux = np.zeros(len(c))
     small_dt = dt/substeps
+    if small_dt == 0 or np.iscomplexobj(velocity) or not np.isfinite(velocity).all():
+        raise ValueError('electronic propagation requires a resolved substep and finite real velocity')
+    # A common energy shift changes only a global phase. Interpolate the
+    # differences before diagonalizing, so a large offset cannot mask v.d.
+    left_gap = left.energies - left.energies[0]
+    right_gap = right.energies - right.energies[0]
+    phase_angle = (.5*left.energies[0] + .5*right.energies[0])*dt
+    tau_left = np.einsum('ijk,k->ij', left.nac, velocity)
+    tau_right = np.einsum('ijk,k->ij', right.nac, velocity)
+    if not np.isfinite(phase_angle) or not all(np.isfinite(a).all() for a in (left_gap, right_gap, tau_left, tau_right)):
+        raise ValueError('non-finite electronic Hamiltonian or phase')
     for index in range(substeps):
         fraction = (index+.5)/substeps
-        energies = (1-fraction)*left.energies+fraction*right.energies
-        nac = (1-fraction)*left.nac+fraction*right.nac
-        tau = np.einsum('ijk,k->ij', nac, velocity)
+        energies = (1-fraction)*left_gap+fraction*right_gap
+        tau = (1-fraction)*tau_left+fraction*tau_right
         h = np.diag(energies)-1j*tau
         # One diagonalization per substep, using midpoint amplitudes for flux.
         e, u = np.linalg.eigh(h)
@@ -88,9 +131,13 @@ def electronic_step(c, left, right, velocity, active, dt, substeps):
         midpoint = u @ (phases*spectral)
         flux += 2*np.real(midpoint[active].conjugate()*midpoint*tau[active])*small_dt
         c = u @ (phases*phases*spectral)
+    c *= np.exp(-1j*phase_angle)
+    norm = np.vdot(c, c).real
+    if not np.isfinite(norm) or abs(norm-1.) > 1e-10 or not np.isfinite(flux).all():
+        raise RuntimeError('non-finite flux or loss of amplitude normalization during electronic propagation')
     probability = np.maximum(flux/population, 0.)
     probability[active] = 0.
-    if probability.sum() > 1.+1e-12:
+    if not np.isfinite(probability).all() or probability.sum() > 1.+1e-12:
         raise RuntimeError('FSSH probability exceeds one; reduce nuclear timestep')
     return c, probability
 
@@ -180,6 +227,9 @@ class FSSH:
         return float(np.sum(state.p**2/(2*self.masses))+state.frame.energies[state.active])
 
     def step(self, state, rng):
+        time = state.time + self.dt
+        if not np.isfinite(time) or time <= state.time:
+            raise ValueError('nuclear timestep outside floating-point range')
         old_active = state.active
         p_half = state.p-.5*self.dt*state.frame.gradients[old_active]
         velocity = p_half/self.masses
@@ -187,7 +237,10 @@ class FSSH:
         frame = adiabatic_frame(self.provider, q, state.frame)
         c, probability = electronic_step(state.c, state.frame, frame, velocity, old_active, self.dt, self.substeps)
         p = p_half-.5*self.dt*frame.gradients[old_active]
-        target = int(np.searchsorted(np.cumsum(probability), rng.random(), side='right'))
+        draw = rng.random()
+        if not 0. <= draw < 1.:
+            raise ValueError('FSSH requires a random number in [0, 1)')
+        target = int(np.searchsorted(np.cumsum(probability), draw, side='right'))
         event, active, jump_error = 'none', old_active, 0.
         if target < len(probability):
             delta = frame.energies[target]-frame.energies[old_active]
@@ -199,6 +252,6 @@ class FSSH:
                 event = 'frustrated'
         if self.decoherence == 'edc':
             c = energy_decoherence(c, frame.energies, active, float(np.sum(p*p/(2*self.masses))), self.dt, self.edc_constant)
-        new = TrajectoryState(q, p, c, active, frame, state.time+self.dt)
+        new = TrajectoryState(q, p, c, active, frame, time)
         return new, {'event': event, 'from': old_active, 'to': target if target < len(probability) else None,
                      'probability_sum': float(probability.sum()), 'jump_energy_error': jump_error}

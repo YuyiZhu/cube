@@ -2,3 +2,35 @@
 .content { font-size: 1rem; line-height: 1.75; }
 table { font-size: .94rem; }
 pre { line-height: 1.55; }
+.capture-demo {
+  --entry: #08735d;
+  --current: #ac4c0d;
+  margin: 1.5rem 0;
+  border: 1px solid var(--color-background-border);
+  border-radius: .65rem;
+  padding: 1rem;
+  background: var(--color-background-secondary);
+}
+body[data-theme="dark"] .capture-demo { --entry: #6de0bb; --current: #ffb67b; }
+@media (prefers-color-scheme: dark) {
+  body:not([data-theme="light"]) .capture-demo { --entry: #6de0bb; --current: #ffb67b; }
+}
+.capture-demo figcaption { font-weight: 650; font-size: 1.05rem; }
+.capture-demo svg { width: 100%; display: block; max-width: 40rem; margin: .5rem auto; }
+.capture-grid { stroke: currentColor; opacity: .22; fill: none; }
+.capture-labels { font-size: 15px; fill: currentColor; }
+.capture-entry { stroke: var(--entry); }
+.capture-current { stroke: var(--current); }
+.capture-demo circle { fill: var(--color-background-secondary); stroke-width: 3; }
+.capture-fields, .capture-readings {
+  display: flex; flex-wrap: wrap; justify-content: space-between;
+  align-items: center; gap: .5rem; font-variant-numeric: tabular-nums;
+}
+.capture-fields input { flex: 1; min-width: 5rem; accent-color: var(--entry); cursor: pointer; }
+.capture-fields button {
+  background: transparent; color: inherit; border: 1px solid currentColor;
+  border-radius: .3rem; padding: .3rem .6rem; cursor: pointer;
+}
+.capture-readings { margin-top: .7rem; font-size: .94rem; }
+.capture-readings strong { color: var(--entry); }
+.capture-readings span + span strong { color: var(--current); }

@@ -15,7 +15,7 @@ threads = 4
 # For standard native .chk WITHOUT cube's convergence metadata, first verify
 # the original SCF logs, then explicitly enable this assertion:
 # assume_converged = true
-# Optional ESID requires methods=["dipro", "esid"] AND assume_equivalent=true.
+# Optional ESID requires methods=["esid"] AND assume_equivalent=true.
 
 [fragments]
 # Dimer atom numbers, ONE-BASED, in each monomer checkpoint's atom order.

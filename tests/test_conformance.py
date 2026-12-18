@@ -69,6 +69,69 @@ class ConformanceTests(unittest.TestCase):
             self.assertEqual(len(self.compare(model, 0, 42, 10)),1)
             self.assertEqual(len(self.compare(model, 5, 42, 0)),1)
 
+    def test_cutoff_at_and_immediately_before_an_event(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model = Path(tmp)/'clock.kmc'
+            model.write_text('KMC1 graph 1 1 0 0 0 1 1 0 0')
+            # Subtracting the current time from the cutoff used to miss the
+            # event for seed 1 and overshoot the cutoff for seed 2076.
+            for name, command in COMMANDS.items():
+                for seed, step in [(1, 3), (2076, 2)]:
+                    with self.subTest(language=name, seed=seed):
+                        original = run(command, model, step, seed)
+                        self.assertEqual(original.returncode, 0, original.stderr)
+                        rows = list(csv.DictReader(io.StringIO(original.stdout)))
+                        self.assertEqual(int(rows[-1]['step']), step)
+                        # Use this implementation's timestamp to tolerate libm differences.
+                        t = float(rows[-1]['time'])
+                        for end, count, event in [(t, step, 0), (math.nextafter(t, -math.inf), step-1, -1)]:
+                            result = run(command, model, step+1, seed, end)
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertIn(f'status=time_limit events={count} ', result.stderr)
+                            cutoff = list(csv.DictReader(io.StringIO(result.stdout)))
+                            self.assertEqual(cutoff[:-1], rows[:-1])
+                            self.assertEqual(float(cutoff[-1]['time']), end)
+                            self.assertEqual(int(cutoff[-1]['step']), count)
+                            self.assertEqual(int(cutoff[-1]['event']), event)
+                            self.assertEqual(float(cutoff[-1]['x']), count)
+
+    def test_overflowed_wait_can_be_censored_by_a_finite_cutoff(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model = Path(tmp)/'slow.kmc'
+            model.write_text('KMC1 graph 1 1 0 0 0 3e-308 1 0 0')
+            for name, command in COMMANDS.items():
+                with self.subTest(language=name):
+                    result = run(command, model, 1, 1, 3)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn('status=time_limit events=0 ', result.stderr)
+                    rows = list(csv.DictReader(io.StringIO(result.stdout)))
+                    self.assertEqual([(float(r['time']), int(r['event'])) for r in rows], [(0., -1), (3., -1)])
+                    result = run(command, model, 1, 1)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('waiting time', result.stderr)
+
+    def test_cli_accepts_only_portable_numeric_arguments(self):
+        model = ROOT/'examples/two_state.kmc'
+        self.compare(model, '002', '9007199254740991', '+.5e+1')
+        for args in [('+1',), ('2 ',), ('1', '1_0'), ('1', '42#x'), ('1', '9007199254740992'),
+                     ('1', '1', '1_0'), ('1', '1', '1#x'), ('1', '1', '1e309'), ('1', '1', '-1')]:
+            for name, command in COMMANDS.items():
+                with self.subTest(language=name, args=args):
+                    result = run(command, model, *args)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, '')
+
+    @unittest.skipUnless(Path('/dev/full').is_char_device(), 'requires a full device')
+    def test_output_failure_is_not_reported_as_success(self):
+        model = ROOT/'examples/two_state.kmc'
+        with open('/dev/full', 'wb') as full:
+            for name, command in COMMANDS.items():
+                with self.subTest(language=name):
+                    result = subprocess.run([*command, str(model), '2'], cwd=ROOT, text=True,
+                                            stdout=full, stderr=subprocess.PIPE, timeout=30)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertNotIn('status=', result.stderr)
+
     def test_invalid_input_rejected_in_all_languages(self):
         invalid = [
             'KMC1 graph 1 1 0 0 0 -1 0 0 0',

@@ -103,10 +103,12 @@ class TwoFragmentTests(unittest.TestCase):
 
     def test_fail_before_starting_any_scf_in_the_frame(self):
         import h5py
+        from cube.workflow.hdf_archive import _digest
 
         # First archived pair is valid. Changing C to N on chain 2 makes the next pair odd.
         with h5py.File(self.archive, 'r+') as h:
             h['topology/element'][10] = b'N'
+            h.attrs['content_sha256'] = _digest(h)
         with patch('cube.workflow.fragment_pairs._run_batch') as scf:
             error = self.run_cli(expect=1)
             self.assertIn(f'frame 0, {INTER}: capped pair has an odd electron count (33)', error)

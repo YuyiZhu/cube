@@ -177,7 +177,7 @@ contains
     real(dp), intent(in) :: until
     integer(i8), intent(out), optional :: event
     real(dp), allocatable :: rates(:)
-    real(dp) :: total, dt, threshold, cumulative
+    real(dp) :: total, dt, next_time, threshold, cumulative
     integer :: j, chosen
     call require(.not. ieee_is_nan(until) .and. until >= self%time, 'until must be >= current time')
     advanced = .false.
@@ -199,13 +199,13 @@ contains
       return
     end if
     dt = -log(self%uniform()) / total
-    if (dt > until - self%time) then
+    next_time = self%time + dt
+    if (next_time > until) then
       self%time = until
       self%status = 'time_limit'
       return
     end if
-    call require(ieee_is_finite(dt) .and. &
-      ieee_is_finite(self%time + dt) .and. self%time + dt > self%time, 'waiting time outside floating-point range')
+    call require(ieee_is_finite(next_time) .and. next_time > self%time, 'waiting time outside floating-point range')
     threshold = self%uniform() * total
     cumulative = 0.0_dp
     chosen = 1
@@ -216,7 +216,7 @@ contains
     end do
     ! Public event IDs are zero-based, including the Fortran API.
     call model%fire(int(chosen - 1, i8))
-    self%time = self%time + dt
+    self%time = next_time
     self%steps = self%steps + 1_i8
     self%status = 'running'
     if (present(event)) event = int(chosen - 1, i8)

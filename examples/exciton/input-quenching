@@ -1,0 +1,6 @@
+# 直接调用子模块。A 可衰变，也可把激发送到猝灭位点 B。
+$exciton-transport
+do = 1
+input = quenching.toml
+output = ../../build/exciton/quenching
+$end

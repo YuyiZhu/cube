@@ -1,0 +1,20 @@
+# Synthetic cofacial ethene dimer. All trajectories start at the same XYZ.
+[model]
+type = "fob-sh"
+file = "fob-sh.json"
+
+[initial]
+fragment-site = "A"
+temperature-k = 300.0
+
+[dynamics]
+dt-au = 2.0
+electronic-substeps = 4
+trajectories = 8
+max-steps = 200
+seed = 2026
+output-stride = 5
+decoherence = "none"
+
+[output]
+directory = "../../build/surface-hopping/fob-sh"

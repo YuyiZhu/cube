@@ -1,0 +1,13 @@
+# 对照组。只允许电子在相同周期链上跳跃。
+$kmc
+do = 1
+input = ../chain.json
+output = ../../../build/charge-carrier/traps/host
+carriers = electron
+temperature = 300
+trajectories = 2048
+duration = 2e-9
+samples = 51
+seed = 42
+trace-trajectories = 0
+$end

@@ -1,0 +1,16 @@
+$charge-carrier
+do = 0
+$end
+$exciton
+do = 0
+$end
+$surface-hopping
+do = 1
+$end
+
+# Finite three-fragment model with a localized electronic state on A.
+$surface-hopping-dynamics
+do = 1
+input = fragment-sites.toml
+output = ../../build/surface-hopping/fragment-sites
+$end

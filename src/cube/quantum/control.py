@@ -9,9 +9,7 @@ from pathlib import Path
 import re
 import tomllib
 
-from .config import SCFConfig
-
-CHECKPOINT_METHODS = ('dipro', 'esid', 'orbital_gmh', 'pod2')
+from .config import SCFConfig, CHECKPOINT_METHODS, canonical, single_method, check_scales, pod_only
 
 
 def _table(value, name, allowed):
@@ -70,6 +68,8 @@ def validate_output(path, protected_paths):
 def _selection(value, label, allowed):
     if not isinstance(value, list) or not value or any(not isinstance(x, str) for x in value):
         raise ValueError(f'{label} must be a nonempty array of strings')
+    if label in ('methods', 'calculation.methods'):
+        single_method(value)
     if len(set(value)) != len(value) or any(x not in allowed for x in value):
         raise ValueError(f'{label} must select unique values from {", ".join(allowed)}')
     return tuple(value)
@@ -87,6 +87,8 @@ class TransferControl:
     atom_indices: tuple | None
     output: Path
     provenance: dict
+    moo_scale_ev: dict | None = None
+    fo_xc: str | None = None
 
     def summary(self):
         return {'validation': 'paths_and_settings_only_no_checkpoint_matrices_read',
@@ -105,6 +107,9 @@ def load_control(filename):
     _table(data, 'root', ('schema_version', 'input', 'calculation', 'output', 'orbitals', 'fragments'))
     if type(data.get('schema_version')) is not int or data['schema_version'] != 1:
         raise ValueError('schema_version = 1 is required')
+    if isinstance(data.get('input'), dict) and 'data' in data['input']:
+        from .transfer_data import load_data_control
+        return load_data_control(path, raw, data)
     inputs = _table(data.get('input'), 'input', ('fragment_a', 'fragment_b', 'dimer'))
     checkpoints = {k: _path(v, path.parent, f'input.{k}') for k, v in inputs.items()}
     if len(set(checkpoints.values())) != len(checkpoints):
@@ -115,17 +120,32 @@ def load_control(filename):
         if source.suffix.lower() in ('.out', '.log', '.txt'):
             raise ValueError('text SCF logs lack complete orbital matrices; specify a PySCF .chk file')
     names = {'backend', 'threads', 'degeneracy_tolerance_ev', 'site_tolerance_ev', 'max_pair_leakage'}
-    calculation = _table(data.get('calculation', {}), 'calculation', names | {'methods', 'carriers', 'assume_equivalent', 'assume_converged'})
+    calculation = _table(data.get('calculation', {}), 'calculation', names | {
+        'methods', 'carriers', 'assume_equivalent', 'assume_converged', 'moo_scale_ev',
+        'fo_xc', 'fo_auxbasis', 'fo_grid_level'})
+    methods = calculation.get('methods', ['dipro'])
+    if isinstance(methods, list):
+        methods = list(map(canonical, methods))
+    methods = _selection(methods, 'calculation.methods', CHECKPOINT_METHODS)
+    if any(k.startswith('fo_') for k in calculation):
+        if 'fo_dft' not in methods:
+            raise ValueError('fo_ settings require FO-DFT')
+        names |= {'auxbasis', 'grid_level'}
+        calculation = {k.removeprefix('fo_') if k in ('fo_auxbasis', 'fo_grid_level') else k: v
+                       for k, v in calculation.items()}
+    fo_xc = calculation.get('fo_xc')
+    if 'fo_xc' in calculation and (not isinstance(fo_xc, str) or not fo_xc.strip()):
+        raise ValueError('fo_xc must be a nonempty functional name or hf')
     config = SCFConfig(**{k: v for k, v in calculation.items() if k in names})
     config.validate()
-    methods = _selection(calculation.get('methods', ['dipro']), 'calculation.methods', CHECKPOINT_METHODS)
-    pod_only = tuple(methods) == ('pod2',)
-    required = {'dimer'} if pod_only else {'fragment_a', 'fragment_b', 'dimer'}
+    required = {'dimer'} if pod_only(methods) else {'fragment_a', 'fragment_b', 'dimer'}
     if set(inputs) != required:
         raise ValueError(f'[input] requires checkpoints: {", ".join(sorted(required))}')
-    if pod_only and 'fragments' not in data:
-        raise ValueError('dimer-only POD2 requires [fragments] with a_atoms and b_atoms')
+    if pod_only(methods) and 'fragments' not in data:
+        raise ValueError('dimer-only POD methods require [fragments] with a_atoms and b_atoms')
     carriers = _selection(calculation.get('carriers', ['hole', 'electron']), 'calculation.carriers', ('hole', 'electron'))
+    scales = _table(calculation.get('moo_scale_ev', {}), 'calculation.moo_scale_ev', carriers)
+    check_scales(scales, methods, carriers)
     equivalent, converged = (calculation.get(k, False) for k in ('assume_equivalent', 'assume_converged'))
     if type(equivalent) is not bool or type(converged) is not bool:
         raise ValueError('assume_equivalent and assume_converged must be boolean')
@@ -150,4 +170,4 @@ def load_control(filename):
     provenance = {'schema_version': 1, 'path': str(path), 'sha256': hashlib.sha256(raw).hexdigest(),
                   'atom_index_base': 1, 'orbital_index_base': 1}
     return TransferControl(checkpoints, config, methods, carriers, equivalent, converged,
-                           orbital_indices, atom_indices, output_path, provenance)
+                           orbital_indices, atom_indices, output_path, provenance, scales or None, fo_xc)

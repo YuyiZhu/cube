@@ -58,8 +58,9 @@ impl<R: RandomSource> Engine<R> {
             return Ok(None);
         }
         let dt = -self.uniform()?.ln() / total;
-        if dt > until - self.time { self.time = until; self.status = "time_limit"; return Ok(None); }
-        ensure(dt.is_finite() && (self.time + dt).is_finite() && self.time + dt > self.time, "waiting time outside floating-point range")?;
+        let next_time = self.time + dt;
+        if next_time > until { self.time = until; self.status = "time_limit"; return Ok(None); }
+        ensure(next_time.is_finite() && next_time > self.time, "waiting time outside floating-point range")?;
         let threshold = self.uniform()? * total;
         let mut cumulative = 0.0;
         let mut chosen = 0;
@@ -69,7 +70,7 @@ impl<R: RandomSource> Engine<R> {
             if threshold < cumulative { break; }
         }
         model.fire(chosen)?;
-        self.time += dt;
+        self.time = next_time;
         self.steps += 1;
         self.status = "running";
         Ok(Some(self.snapshot(model, chosen as i64)))

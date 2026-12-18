@@ -73,6 +73,32 @@ class CoreTests(unittest.TestCase):
         self.assertIsNotNone(engine.step(1.0))  # event exactly at horizon is included
         self.assertIsNone(engine.step(1.0))
 
+    def test_replaying_to_event_timestamp_and_resuming_preserves_path(self):
+        def make_engine():
+            return Engine(Graph(1, [Edge(0, 0, 1., (1., 0., 0.))]), seed=1)
+
+        expected = list(make_engine().run(10))
+        engine = make_engine()
+        for event in expected[1:]:
+            rows = list(engine.run(10, until=event.time))
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[-1], event)
+            self.assertEqual(engine.status, 'time_limit')
+
+    def test_clock_overflow_and_censoring(self):
+        for until in (1.0, math.inf):
+            model = Graph(1, [Edge(0, 0, 1e-310)])
+            engine = Engine(model, rng=Fixed(0.5))  # No selection draw permitted.
+            if math.isfinite(until):
+                self.assertIsNone(engine.step(until))
+                self.assertEqual(engine.time, until)
+                self.assertEqual(engine.status, 'time_limit')
+            else:
+                with self.assertRaisesRegex(ValueError, 'waiting time'):
+                    engine.step(until)
+                self.assertEqual(engine.time, 0)
+            self.assertEqual(engine.steps, 0)
+
     def test_invalid_rates_and_rng(self):
         class Model:
             def propensities(self): return [math.inf]

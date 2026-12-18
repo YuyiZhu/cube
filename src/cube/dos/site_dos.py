@@ -12,6 +12,7 @@ import numpy as np
 
 from cube.quantum.cli import _write_result
 from cube.workflow.dimers import file_hash, fingerprint
+from cube.workflow.hdf_archive import verify_content
 
 EV = 27.211386245981
 CHARGES = {"neu": 0, "cat": 1, "ani": -1}
@@ -159,6 +160,7 @@ def run_site_dos(settings, *, resume):
     site_csv = settings.get("site-energies")
     imported = bool(site_csv or "environment-data" in settings)
     with h5py.File(settings["input"], "r") as archive:
+        verify_content(archive)
         frames, archive_ids = sampling(archive, settings.get("frames"))
         ids = settings.get("molecules", archive_ids)
         if set(ids) - set(archive_ids):

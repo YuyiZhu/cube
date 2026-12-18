@@ -6,7 +6,7 @@
 V_{DA}=\langle\Psi_D|\hat H|\Psi_A\rangle.
 \]
 
-实际计算必须同时说明局域态、Hamiltonian、电子数、自旋、基组和环境模型。当前实现提供四个明确区分的方法；中性闭壳层、冻结分子构型是已实现的计算范围。空穴默认取单体 HOMO 子空间，电子取 LUMO 子空间。这是局域单电子近似，不是任意材料中的精确多电子耦合。
+实际计算须同时说明局域态、Hamiltonian、电子数、自旋、基组和环境模型。本文介绍中性闭壳层、冻结构型的几种单电子方法，空穴默认取单体 HOMO 子空间，电子取 LUMO 子空间。其他方法及其数据要求见[转移积分的计算与方法选择](site/transfer-methods.md)。
 
 ## 1. DIPRO：收敛二聚体算符的片段投影
 
@@ -84,7 +84,7 @@ uv run --locked --extra quantum cube-transfer \
   --fragment-a examples/quantum/ethylene_a.xyz \
   --fragment-b examples/quantum/ethylene_b.xyz \
   --backend cpu --basis def2-svp --xc b3lyp \
-  --method dipro --method frozen_density --output build/transfer-cpu.json
+  --method dipro --output build/transfer-cpu.json
 ```
 
 已实测的 CUDA 13 环境（需兼容的 NVIDIA 驱动，安装运行库时会下载较大的 CUDA wheel）：
@@ -95,7 +95,7 @@ uv run --locked --extra quantum-cuda13 cube-transfer \
   --fragment-a examples/quantum/ethylene_a.xyz \
   --fragment-b examples/quantum/ethylene_b.xyz \
   --backend gpu --basis def2-svp --xc b3lyp \
-  --method dipro --method frozen_density --method esid --method orbital_gmh \
+  --method dipro \
   --assume-equivalent --output build/transfer-gpu.json
 ```
 
@@ -110,7 +110,7 @@ GPU SCF、Fock 和矩阵投影使用 GPU4PySCF/CuPy；部分 AO 重叠/位置偶
 - JSON 原始 Hamiltonian 用 Hartree，有效耦合同时输出 eV/meV；一维单态返回标量 |V|，多轨道返回矩阵、奇异值和 Frobenius 范数。后者是诊断，不是自动用于任意多态速率的等效 V。
 - 保存冻结坐标、参数、输入哈希、轨道索引、重叠、SCF 收敛、实际后端、依赖版本和同步墙钟时间。原始耦合的正负号依赖轨道相位；KMC 常用 |V|²，多态比较应考虑子空间规范。
 - 任一 SCF 不收敛会失败；不输出伪有效耦合。CLI 成功退出 0，存在不适用方法退出 2，并保留逐方法原因；运行失败退出 1，输出明确的失败 JSON，替换同路径的旧成功结果。
-- 本模块尚不实现 QM/MM、周期量化、带电开壳层或真正的多电子 GMH。这些不是当前结果的隐含物理条件；已有 QM/MM 规划仍是独立开发工作。
+- 上述独立 XYZ 例子使用孤立分子。工作流另支持冻结点电荷环境。多电子 GMH、FCD 需通过专用数据入口提供两个绝热态的能量和性质矩阵。
 
 GPU 服务器完整复现命令：
 

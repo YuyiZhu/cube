@@ -54,9 +54,62 @@ def mixed_channels():
             Edge(1, 0, 1., (1., 0., -1.)), Edge(0, 0, 1., (3., 0., -2.))]
 
 
+def check_residence(case):
+    import numpy as np
+    from cube.models import Edge
+    from cube.transport import gpu, simulation
+    from cube.transport.traps import TrapMonitor
+    for speed, cap in ((3., 500), (1e22, 500), (2., 3)):
+        edges = [Edge(0, 1, 1.), Edge(1, 0, speed)]
+        cfg = settings(duration=25., **{'max-events': cap})
+        monitors = []
+        for backend in (simulation, gpu):
+            monitor = TrapMonitor(['A', 'T'], ['T'], cfg['trajectories'])
+            with redirect_stdout(io.StringIO()):
+                backend.simulate(2, edges, [1., 0.], cfg, 'electron', monitor=monitor)
+            monitors.append(monitor)
+        cpu, device = monitors
+        np.testing.assert_array_equal(cpu.counts, device.counts)
+        np.testing.assert_allclose(cpu.times, device.times, rtol=1e-13, atol=0)
+        if speed > 1e20:
+            case.assertTrue(np.all((device.times[:, 1] > 0) & (device.times[:, 1] < 1e-19)))
+
+
+def compare_first_passage(case, edges, initial, mask, cfg):
+    import numpy as np
+    from cube.transport import gpu, simulation
+    args = (len(initial), edges, np.asarray(initial), mask, cfg, 'first-passage:electron')
+    cpu, device = simulation.first_passage(*args), gpu.first_passage(*args)
+    case.assertEqual(set(device), {'initial_site', 'final_site', 'observed_time_s', 'events', 'capped'})
+    for key, values in device.items():
+        case.assertEqual(values.shape, (cfg['trajectories'],))
+        case.assertEqual(values.dtype, cpu[key].dtype)
+        if key == 'observed_time_s':
+            np.testing.assert_allclose(values, cpu[key], rtol=1e-13, atol=0)
+        else:
+            np.testing.assert_array_equal(values, cpu[key])
+    return device
+
+
+def check_first_passage(case):
+    import numpy as np
+    from cube.models import Edge
+    # Parallel channels, two possible traps, and a mix of all three stop reasons.
+    edges = [Edge(0, 1, .75), Edge(0, 2, .5), Edge(0, 1, 2.), Edge(1, 0, 1.5), Edge(1, 3, .75)]
+    cfg = {'seed': 123459, 'trajectories': 31, 'duration': 1.2, 'max-events': 3}
+    result = compare_first_passage(case, edges, [.4, .6, 0., 0.], [False, False, True, True], cfg)
+    hits = result['final_site'] >= 2
+    case.assertEqual(set(result['final_site'][hits]), {2, 3})
+    case.assertTrue(np.any(hits & (result['events'] == cfg['max-events'])))
+    case.assertTrue(result['capped'].any())
+    case.assertTrue(np.any(result['observed_time_s'] == cfg['duration']))
+    np.testing.assert_array_equal(result['capped'], ~hits & (result['observed_time_s'] < cfg['duration']))
+
+
 @unittest.skipUnless(HAVE_NUMPY, 'requires NumPy')
 class DeviceSelectionTests(unittest.TestCase):
     def test_missing_cupy_never_runs_python_as_gpu(self):
+        import numpy  # Keep native modules alive across the sys.modules patch.
         from cube.transport.config import normalize
         from cube.transport.runner import run_network
         data = json.loads((ROOT/'examples/charge-carrier/chain.json').read_text())
@@ -130,6 +183,51 @@ extern "C" void mt_draws(unsigned int* words, double* out, int n) {
             self.assertTrue(np.all(result[1] == 0))
             self.assertIsNone(result[2][0]['records'][-1]['event'])
 
+    def test_fast_hop_below_clock_resolution_is_counted(self):
+        from cube.models import Edge
+        edges = [Edge(0, 1, 1., (1., 0., 0.)), Edge(1, 2, 1e22, (1., 0., 0.))]
+        with patch.dict(sys.modules, {'cupy': self.array_api}):
+            result = check_walk(self, settings(), edges, [1., 0., 0.])
+        self.assertEqual(result[3], [2] * 7)
+        self.assertTrue((result[1][:, -1, 0] == 2.).all())
+
+    def test_trapped_time_and_counts_survive_batches_replay_and_fast_hops(self):
+        with patch.dict(sys.modules, {'cupy': self.array_api}), patch('cube.transport.gpu.MAX_BATCH_TRAJECTORIES', 2):
+            check_residence(self)
+
+    def test_first_passage_across_batches_without_samples_or_trace(self):
+        with patch.dict(sys.modules, {'cupy': self.array_api}), patch('cube.transport.gpu.MAX_BATCH_TRAJECTORIES', 5):
+            check_first_passage(self)
+
+    def test_first_passage_at_deadline_and_event_cap(self):
+        from cube.models import Edge
+        from cube.transport.simulation import IndependentRNG, trajectory_seed
+        t = -math.log(IndependentRNG(trajectory_seed(123459, 'first-passage:electron', 0, 'events')).uniform())
+        with patch.dict(sys.modules, {'cupy': self.array_api}):
+            for end, expected in [(math.nextafter(t, 0.), 0), (t, 1), (t + 1., 1)]:
+                for trap in (False, True):
+                    cfg = {'seed': 123459, 'trajectories': 1, 'duration': end, 'max-events': 1}
+                    result = compare_first_passage(self, [Edge(0, 1, 1.)], [1., 0., 0.],
+                                                   [False, trap, True], cfg)
+                    self.assertEqual(result['events'][0], expected)
+                    self.assertEqual(result['final_site'][0], expected)
+                    self.assertEqual(result['observed_time_s'][0], min(t, end))
+                    self.assertEqual(result['capped'][0], end > t and not trap)
+
+    def test_first_passage_rounding_gap_and_no_outgoing_channels(self):
+        from cube.transport.simulation import IndependentRNG
+        cfg = {'seed': 123459, 'trajectories': 1, 'duration': 2., 'max-events': 1}
+        # Ten 0.1 weights accumulate to the largest float below 1. The trailing
+        # zero-weight trap must not be sampled for that same uniform draw.
+        with patch.dict(sys.modules, {'cupy': self.array_api}), \
+                patch.object(IndependentRNG, 'uniform', return_value=math.nextafter(1., 0.)):
+            result = compare_first_passage(self, [], [.1]*10 + [0.], [False]*10 + [True], cfg)
+        self.assertEqual(result['initial_site'][0], 9)
+        self.assertEqual(result['final_site'][0], 9)
+        self.assertEqual(result['observed_time_s'][0], 2.)
+        self.assertEqual(result['events'][0], 0)
+        self.assertFalse(result['capped'][0])
+
     def test_exact_observation_and_end_times_and_multiple_batches(self):
         import numpy as np
         from cube.models import Edge
@@ -154,6 +252,8 @@ class ActualGpuTests(unittest.TestCase):
         from cube.transport.gpu import device_info
         from cube.workflow.cli import main
         print('KMC device', json.dumps(device_info(), sort_keys=True))
+        check_residence(self)
+        check_first_passage(self)
         check_walk(self, settings(), mixed_channels(), [.3, .7])
         check_walk(self, settings(**{'max-events': 1}), mixed_channels(), [.3, .7])
         check_walk(self, settings(), [], [1.])

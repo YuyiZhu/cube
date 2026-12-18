@@ -1,15 +1,80 @@
 # 片段模型与量化驱动的表面跳跃
 
+有全原子结构、π 轨道和中性及带电力场参数时，可直接阅读 [FOB-SH 单载流子教程](fob-sh.md)。
+
 `fragment-sites` 把一个有限分子簇表示为若干可移动的分子中心，每个中心带一个局域电子态。给出耦合随间距变化的拟合关系，即可跟踪初始局域的电子布居如何传播。有机晶体中，热运动确实会调制近邻分子间的转移积分，实际幅度取决于堆积与振动模式。[Troisi 与 Orlandi，2006](https://doi.org/10.1021/jp055432g)
 
 ## 运行三片段算例
 
 ```bash
-uv run --extra dynamics cube-surface-hopping examples/surface-hopping/fragment-sites.toml --check
-uv run --extra dynamics cube-surface-hopping examples/surface-hopping/fragment-sites.toml
+uv sync --locked --extra dynamics
+uv run --no-sync cube examples/surface-hopping/fragment-sites.input --check
+uv run --no-sync cube examples/surface-hopping/fragment-sites.input
+uv run --no-sync cube examples/surface-hopping/fragment-sites.input --resume
 ```
 
 控制文件选择 `[model] type = "fragment-sites"`，`file = "fragment-sites.json"` 给出中心与接触参数。也可以在 Cube 的 `$surface-hopping-dynamics` 段中把 `input` 指向这个 TOML。示例轨迹写在 `build/surface-hopping/fragment-sites/`，使用同一组初始核位置和动量，指定在 A 处制备局域电子态。电子相干传播及随机势能面跳跃由 FSSH 引擎完成。[Tully，1990](https://doi.org/10.1063/1.459170)
+
+```{literalinclude} ../../examples/surface-hopping/fragment-sites.toml
+:language: toml
+:caption: 初态与时间积分。路径相对于动力学 TOML。
+```
+
+所需的另外两个文件为 {download}`外层 input <../../examples/surface-hopping/fragment-sites.input>` 和 {download}`三片段参数 <../../examples/surface-hopping/fragment-sites.json>`。也可用 `uv run --no-sync cube-surface-hopping examples/surface-hopping/fragment-sites.toml --check` 单独检查动力学输入。
+
+## 怎样从轨迹中读出片段转移
+
+一条 FSSH 轨迹在一张活性势能面上推进核位置，同时保留多个电子态的振幅。活性面序号和电子所在的分子是两个不同的问题。分别检查以下文件即可区分。
+
+| 文件 | 读取方法 |
+|---|---|
+| `trajectories.jsonl` | 逐条轨迹查看活性面、振幅布居与跳跃尝试。记录包括采样间隔内额外保存的事件，避免把这些行当作等时间隔样本。 |
+| `fragment_ensemble.csv` | 每个共同观测时刻、每个片段一行。`fragment-sites` 查看 `population`，有片段定义的 SA-CASSCF 查看 `net_charge_e`。二者各有标准误，单轨迹的标准误留空。 |
+| `fragment_diagnostics.csv` | 按时间查看参与数、位移平方、能量漂移与归一化误差。`accepted_hops` 和 `frustrated_hops` 含两个采样点之间发生的事件，按全部轨迹累计。 |
+| `result.json` | 查 `minimum_state_gap_hartree`、`minimum_adjacent_state_overlap`、全程最大漂移和 `fragment_ensemble` 中的文件摘要。 |
+
+本例的初始时刻、每 8 步及末步共 26 个时刻。以下代码取出最后时刻的布居，检查总和，并打印位移平方及其标准误。
+
+```python
+import csv
+from pathlib import Path
+
+out = Path("build/surface-hopping/fragment-sites")
+with (out / "fragment_diagnostics.csv").open() as stream:
+    last = list(csv.DictReader(stream))[-1]
+with (out / "fragment_ensemble.csv").open() as stream:
+    pops = {row["fragment"]: float(row["population"])
+            for row in csv.DictReader(stream) if row["step"] == last["step"]}
+assert abs(sum(pops.values()) - 1) < 1e-8
+print("time (fs)", last["time_fs"], pops)
+print("MSD (bohr²)", last["mean_squared_displacement_bohr2"],
+      "SEM", last["mean_squared_displacement_sem_bohr2"])
+```
+
+对各条轨迹，先计算参与数 $P=1/\sum_i p_i^2$ 和位移平方
+
+![三片段 A、B、C 的布居随时间变化，以及平均参与数](_static/fragment-ensemble.png)
+
+图中 A 的布居从 1 开始下降，B 先增加，随后 C 的布居明显上升。曲线连接实际输出的共同采样点，误差条为一个轨迹样本标准误，部分小于标记尺寸。可用 {download}`绘图脚本 <../../examples/plot_dynamics.py>` 复现。
+
+```bash
+uv run --no-sync --with matplotlib python examples/plot_dynamics.py fragments build/surface-hopping/fragment-sites build/fragment-ensemble.png
+```
+$M_2=\sum_i p_i(t)|\mathbf R_i(0)-\mathbf R_A(0)|^2$，再取轨迹均值和标准误。位移以初始中心为准，扣除了片段中心移动对这个量的直接贡献。只有从已知局域片段出发的固定基模型报告这个位移。净电荷允许正负值，不能直接代替概率 $p_i$。
+
+`active_population_tv` 给出绝热面占用频率和平均绝热态布居之间的总变差距离，即两向量之差的 1 范数的一半。值大时同时检查轨迹数、时间步长、退相干选择和初态。每时刻的 `max_energy_drift_hartree` 是各轨迹相对各自初始能量的最大绝对偏差，`result.json` 另给所有积分步的最大值。
+
+### 核步长是否足够小
+
+固定终止时间为 600 原子时间单位，约 14.5133 fs。用 16 条轨迹和种子 2026 改动以下字段，每次换一个输出目录。
+
+| `dt-au` | `max-steps` | `electronic-substeps` | 最大能量漂移（Hartree） | 末时刻 C 布居 | 接受跳跃 |
+|---:|---:|---:|---:|---:|---:|
+| 3 | 200 | 4 | 1.975 × 10⁻¹⁰ | 0.560316 | 3 |
+| 1.5 | 400 | 4 | 4.937 × 10⁻¹¹ | 0.564527 | 4 |
+| 3 | 200 | 8 | 1.975 × 10⁻¹⁰ | 0.560316 | 3 |
+
+本例将核步长减半，能量漂移降到了约四分之一。接受跳跃只有几次，统计收敛仍需更多独立轨迹和不同的核初态。若出现相邻态身份不连续，先缩小核步长。遇到确切简并时需重新检查态空间和物理模型。只有局域能量转移率和寿命、希望研究长时间衰变时，请参照[单激子 KMC](exciton.md)。
 
 ## 从接触参数构造 Hamiltonian
 
@@ -46,7 +111,7 @@ $$
 
 `result.json` 的 `site_ids` 对应 `trajectories.jsonl` 中 `diabatic_populations` 的顺序。可随时间检查电荷在 A/B/C 上的布居以及活性面的变化。历史字段 `diabatic_ipr` 存的是 $1/\sum_i p_i^2$，即有效参与的位点数。波函数完全局域在一个中心时为 1。有限簇内的布居移动本身不足以提取体相迁移率。
 
-该模型采用固定实正交电子基、标量径向接触、有限边界及 CPU 动力学，适用范围取决于拟合的结构区间。移动片段轨道的显式基导数、分子取向、分子内振动与周期边界需由更详细的模型描述。基于原子分辨率片段轨道的 FOB-SH 可参见其方法论文与晶体应用。[Spencer、Gajdos 与 Blumberger，2016](https://doi.org/10.1063/1.4960144)、[Giannini 等，2019](https://doi.org/10.1038/s41467-019-11775-9)
+该模型采用固定实正交电子基、标量径向接触、有限边界及 CPU 或 [CUDA 动力学](surface-cuda.md)，适用范围取决于拟合的结构区间。移动片段轨道的显式基导数、分子取向、分子内振动与周期边界需由更详细的模型描述。基于原子分辨率片段轨道的 FOB-SH 可参见其方法论文与晶体应用。[Spencer、Gajdos 与 Blumberger，2016](https://doi.org/10.1063/1.4960144)、[Giannini 等，2019](https://doi.org/10.1038/s41467-019-11775-9)
 
 ## 用 PySCF 在每个核构型上重新求电子态
 

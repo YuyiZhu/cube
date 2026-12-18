@@ -5,6 +5,18 @@ from .core import Model, count
 from .models import Edge, Graph, Reaction, ReactionNetwork
 
 
+def parse_integer(word: str) -> int:
+    if not re.fullmatch(r'[0-9]+', word):
+        raise ValueError("expected unsigned decimal integer")
+    return count(int(word))
+
+
+def parse_number(word: str) -> float:
+    if not re.fullmatch(r'[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?', word):
+        raise ValueError("expected decimal floating-point number")
+    return float(word)
+
+
 def loads(text: str) -> Model:
     words = iter(' '.join(line.split('#', 1)[0] for line in text.splitlines()).split())
 
@@ -15,16 +27,10 @@ def loads(text: str) -> Model:
             raise ValueError("truncated KMC1 input") from exc
 
     def integer() -> int:
-        word = token()
-        if not re.fullmatch(r'[0-9]+', word):
-            raise ValueError("expected unsigned decimal integer")
-        return count(int(word))
+        return parse_integer(token())
 
     def number() -> float:
-        word = token()
-        if not re.fullmatch(r'[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?', word):
-            raise ValueError("expected decimal floating-point number")
-        return float(word)
+        return parse_number(token())
 
     if token() != 'KMC1':
         raise ValueError("expected KMC1 header")

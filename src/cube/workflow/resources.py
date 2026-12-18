@@ -9,9 +9,11 @@ import signal
 import sys
 
 from cube.dos.resources import available_cpus, gpu_tokens
+from cube.quantum.config import needs_monomers
 
 SECTION = "device_source"
-FIELDS = {"total_cpu", "total_gpu", "total_mem", "executor"}
+FIELDS = {"total_cpu", "total_gpu", "total_mem", "executor", "parallel_quantum"}
+QUANTUM_GROUP = ("one-mol", "two-mol", "reorganization-energy")
 THREAD_VARS = (
     "OMP_NUM_THREADS",
     "MKL_NUM_THREADS",
@@ -29,6 +31,12 @@ def normalize(raw):
         if executor not in ("local", "slurm"):
             raise ValueError("executor must be local or slurm")
         result["executor"] = executor
+    if "parallel_quantum" in raw:
+        if raw["parallel_quantum"] not in ("0", "1"):
+            raise ValueError("parallel_quantum must be 0 or 1")
+        result["parallel_quantum"] = int(raw["parallel_quantum"])
+        if result["parallel_quantum"] and result.get("executor") == "slurm":
+            raise ValueError("parallel_quantum needs executor=local within a single node")
     for key in ("total_cpu", "total_gpu"):
         if key in raw:
             if not re.fullmatch(r"[0-9]+", raw[key]) or (
@@ -107,7 +115,10 @@ def demand(name, s):
             gpu=gpu,
             mem_mb=0 if s["mode"] == "tight-binding" else s.get("max-memory-mb", 0),
         )
-    if name in ("reorganization-energy", "surface-hopping-dynamics"):
+    if name == "surface-hopping-dynamics":
+        count = s.get("gpu-count", 0)
+        return dict(cpu=max(count, s.get("threads", 1)), gpu=count, mem_mb=s.get("max-memory-mb", 0))
+    if name == "reorganization-energy":
         return dict(
             cpu=s.get("threads", 1), gpu=int(qc), mem_mb=s.get("max-memory-mb", 0)
         )
@@ -127,7 +138,7 @@ def allocations(sections, tasks, *, local_only=False):
     for name in tasks:
         needed = stage_demand(name, sections[name])
         if (name == "two-mol" and "one-mol" in sections
-                and sections[name].get("transfer-integrals-method") != ["pod2"]
+                and needs_monomers(sections[name])
                 and not sections[name].get("use-qmmm") and not sections["one-mol"].get("use-qmmm")):
             sub = stage_demand(
                 "one-mol", prerequisite_settings(sections["one-mol"], sections[name])
@@ -135,6 +146,17 @@ def allocations(sections, tasks, *, local_only=False):
             needed = {k: max(v, sub[k]) for k, v in needed.items()}
         result[name] = needed
     return result
+
+
+def parallel_group(sections, requests):
+    if not sections.get(SECTION, {}).get("parallel_quantum"):
+        return None
+    names = [n for n in QUANTUM_GROUP if n in requests and
+             sections[n].get("energy-source") != "external"]
+    if len(names) < 2:
+        return None
+    total = {k: sum(requests[n][k] for n in names) for k in ("cpu", "gpu", "mem_mb")}
+    return dict(tasks=names, total=total)
 
 
 def check(limits, requests):
@@ -231,7 +253,11 @@ def launch(control, only, resume, plan):
         info.update(slurm=cluster, modules=rows, coordinator_modules=local,
                     requested_limits=limits)
     else:
-        info = runtime(limits, rows)
+        demand_rows = dict(rows)
+        if group := plan.get("parallel_group"):
+            demand_rows["parallel_quantum"] = group["total"]
+        info = runtime(limits, demand_rows)
+        info["modules"] = rows
     env = dict(os.environ, CUDA_VISIBLE_DEVICES=",".join(info["gpu_devices"]))
     env.update(dict.fromkeys(THREAD_VARS, str(len(info["cpu_ids"]))))
     env["OMP_THREAD_LIMIT"] = str(len(info["cpu_ids"]))

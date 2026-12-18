@@ -13,12 +13,15 @@ import tempfile
 import time
 
 from cube._files import file_hash, fingerprint, write_result
+from cube.quantum.config import needs_monomers
 from .resources import molecular_workers, prerequisite_settings, THREAD_VARS
 from .control import scf_config
 from .frame_geometry import pair_geometry
 
 
 def _pair(item, settings, resume):
+    if "method-data-dir" in settings:
+        return _pair_data(item, settings, resume)
     from cube.quantum.checkpoints import calculate_from_checkpoints
     from cube.quantum.control import TransferControl
     from .scf import translated_checkpoint, run_single_point
@@ -28,7 +31,7 @@ def _pair(item, settings, resume):
     atoms, n_a = item["atoms"], item["n_a"]
     pair_dir = Path(item["directory"])
     embedded = settings.get("use-qmmm", False)
-    pod_only = settings["transfer-integrals-method"] == ["pod2"]
+    pod_only = not needs_monomers(settings)
     field = None
     if embedded:
         from .embedding import archived_dimer_field
@@ -39,8 +42,12 @@ def _pair(item, settings, resume):
                 for label, fragment in (("a", atoms[:n_a]), ("b", atoms[n_a:]))]
     elif not pod_only:
         a, b = item["a"], item["b"]
-    dimer = run_single_point(atoms, settings, pair_dir / "ab", resume=resume,
-                             embedding=field, transfer=embedded)
+    dimer = item.get("precomputed_ab")
+    if dimer is None:
+        dimer = run_single_point(atoms, settings, pair_dir / "ab", resume=resume,
+                                 embedding=field, transfer=embedded)
+    elif file_hash(Path(dimer["checkpoint"])) != dimer["checkpoint_sha256"]:
+        raise ValueError("dimer checkpoint changed before projection")
     output = pair_dir / "transfer.json"
     task_key = fingerprint(
         {
@@ -103,10 +110,75 @@ def _pair(item, settings, resume):
             groups,
             output,
             provenance,
+            moo_scale_ev=settings.get("moo_scale_ev"),
+            fo_xc=settings["method"] if "fo_dft" in settings["transfer-integrals-method"] else None,
         )
         result = calculate_from_checkpoints(job, canonicalize_embedded=embedded)
         result["workflow_fingerprint"] = task_key
         write_result(output, result)
+    return _pair_result(item, settings, started, result, output, was_reused)
+
+
+def _check_pair_fragments(name, payload, n_a, total):
+    """Keep both molecules of the MD pair intact, including the periodic image."""
+    expected = (range(1, n_a + 1), range(n_a + 1, total + 1))
+    if name == "aom":
+        for key, group in zip(("pi_a", "pi_b"), expected):
+            rows = payload.get(key)
+            if not isinstance(rows, list) or not rows or any(
+                not isinstance(row, list) or len(row) != 4
+                or any(type(i) is not int or i not in group for i in row[:3]) for row in rows
+            ):
+                raise ValueError(f"AOM {key} centers and anchors must belong to the corresponding dimer fragment")
+    else:
+        fragments = payload.get("fragments")
+        if not isinstance(fragments, list) or len(fragments) != 2 or any(
+            not isinstance(ids, list) or any(type(i) is not int for i in ids)
+            or sorted(ids) != list(group) for ids, group in zip(fragments, expected)
+        ):
+            raise ValueError(f"{name} fragments must match the complete A and B molecules of the dimer")
+
+
+def _pair_data(item, settings, resume):
+    from cube.quantum.transfer_data import data_control
+    started = time.monotonic()
+    output = Path(item["directory"]) / "transfer.json"
+    provenance = dict(path=item["control_path"], sha256=item["control_sha256"], dimer=item["id"])
+    job = data_control(Path(item["method_data"]), settings["transfer-integrals-method"],
+                       settings["carriers"], output, provenance)
+    key = fingerprint(dict(atoms=item["atoms"], n_a=item["n_a"], sources=job.sources, settings=settings,
+                           partition="whole_molecules"))
+    reused = output.exists()
+    if reused:
+        result = json.loads(output.read_text())
+        if not resume or result.get("workflow_fingerprint") != key or result.get("status") != "completed":
+            raise ValueError(f"existing method-data task {output}; use --resume with identical inputs")
+    else:
+        from cube.quantum.geometry import read_xyz, normalize_atoms
+        for channel in job.inputs.values():
+            for name, payload in channel.items():
+                if name == "aom" and "xyz_file" in payload:
+                    coordinates = read_xyz(payload["xyz_file"])
+                elif name in ("almo", "msdft2", "cdft") and "atoms" in payload:
+                    if payload.get("threads", 1) > settings["threads"]:
+                        raise ValueError("method data requests more threads than the workflow allows")
+                    coordinates = normalize_atoms(payload["atoms"])
+                else:
+                    continue
+                import numpy as np
+                atoms = normalize_atoms(item["atoms"])
+                _check_pair_fragments(name, payload, item["n_a"], len(atoms))
+                if ([x[0] for x in atoms] != [x[0] for x in coordinates] or
+                        not np.allclose([x[1] for x in atoms], [x[1] for x in coordinates], rtol=0, atol=1e-5)):
+                    raise ValueError("method data and frame geometry differ, check dimer ID and periodic image")
+        result = job.calculate()
+        result["workflow_fingerprint"] = key
+        write_result(output, result)
+    return _pair_result(item, settings, started, result, output, reused)
+
+
+def _pair_result(item, settings, started, result, output, was_reused):
+    a_id, b_id = item["mol_i"], item["mol_j"]
     outcome = {
         "status": result["status"],
         "output": str(output.resolve()),
@@ -242,7 +314,8 @@ def monomer_points(records, settings, directory, cache, resume, data=None, *, sl
 
 
 def dimer_points(
-    data, pairs, settings, mono_settings, cache, control_path, control_sha256, resume, *, slurm=None
+    data, pairs, settings, mono_settings, cache, control_path, control_sha256, resume, *, slurm=None,
+    shared=None
 ):
     from .runner import _atoms
 
@@ -256,18 +329,12 @@ def dimer_points(
     embedded = settings.get("use-qmmm", False)
     if embedded and "archive_path" not in data:
         raise ValueError("two-mol use-qmmm requires an HDF5 archive with dimer MM neighbors")
-    pod_only = settings["transfer-integrals-method"] == ["pod2"]
+    pod_only = not needs_monomers(settings)
     if mono_settings.get("use-qmmm") and not embedded:
         # The vacuum pair requires vacuum fragments with the pair QC settings.
         mono_settings = dict(settings, **{"use-qmmm":False})
         mono_dir = directory / "vacuum-monomers"
-    points = {} if embedded or pod_only else monomer_points(
-        [monomers[m] for m in needed], mono_settings, mono_dir, cache, resume, slurm=slurm
-    )
-    checkpoints = {
-        m: {k: r[k] for k in ("checkpoint", "checkpoint_sha256")}
-        for m, r in points.items()
-    }
+        shared = None
     items = []
     for pair in pairs:
         a_id, b_id = str(pair["mol_i"]), str(pair["mol_j"])
@@ -282,10 +349,14 @@ def dimer_points(
             raise ValueError("dimer/monomer atom counts do not match")
 
         sources = {}
-        if embedded:
+        if "method-data-dir" in settings:
+            label = f"frame{data['frame']:04d}" if "frame" in data else "dataset"
+            source = Path(settings["method-data-dir"]) / label / (pair["id"] + ".json")
+            if not source.is_file():
+                raise ValueError(f"missing transfer input {source}")
+            sources["method_data"] = str(source)
+        elif embedded:
             sources["field_source"] = (data["archive_path"], data["archive_frame_row"], pair["archive_pair_row"])
-        elif not pod_only:
-            sources.update(a=checkpoints[a_id], b=checkpoints[b_id])
         items.append(
             dict(
                 id=pair["id"],
@@ -300,6 +371,21 @@ def dimer_points(
                 control_sha256=control_sha256,
             )
         )
+    if items and not embedded and not pod_only:
+        if shared is not None:
+            # AB has no orbital dependency. Prepare it while A and B are still running.
+            batch = [dict(id=i["id"], atoms=i["atoms"], prefix=str(Path(i["directory"]) / "ab"))
+                     for i in items]
+            ab_points = _run_batch("monomer", batch, settings, resume)
+            for item, ab in zip(items, ab_points, strict=True):
+                item["precomputed_ab"] = {k: ab[k] for k in ("checkpoint", "checkpoint_sha256")}
+            from .parallel import await_monomers
+            await_monomers(shared, mono_dir, cache)
+        points = monomer_points([monomers[m] for m in needed], mono_settings, mono_dir,
+                                 cache, resume, slurm=slurm)
+        for item in items:
+            for key, mol in (("a", item["mol_i"]), ("b", item["mol_j"])):
+                item[key] = {k: points[str(mol)][k] for k in ("checkpoint", "checkpoint_sha256")}
     results = _run_batch("dimer", items, settings, resume, slurm=slurm)
     outputs = {
         item["id"]: outcome for item, (outcome, _) in zip(items, results, strict=True)

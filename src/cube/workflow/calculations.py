@@ -13,10 +13,12 @@ FRAGMENT_EXTRACTION = 'get_dimers_monomers_fragments'
 EXTRACTION_ALIASES = ('get_dimer', FRAGMENT_EXTRACTION)
 KMC = 'kmc'
 DOS = 'dos'
+EXCITON_TRANSPORT = 'exciton-transport'
 SURFACE_DYNAMICS = 'surface-hopping-dynamics'
 QUANTUM_SECTIONS = ('two-fragment', 'two-mol', 'one-mol', 'reorganization-energy')
-MODULE_SECTIONS = (EXTRACTION, *QUANTUM_SECTIONS, KMC, SURFACE_DYNAMICS, DOS)
-MODULE_ORDER = (EXTRACTION, 'one-mol', 'two-mol', 'two-fragment', 'reorganization-energy', DOS, KMC, SURFACE_DYNAMICS)
+MODULE_SECTIONS = (EXTRACTION, *QUANTUM_SECTIONS, KMC, EXCITON_TRANSPORT, SURFACE_DYNAMICS, DOS, 'polymer')
+PREPARATION = (EXTRACTION, 'one-mol', 'two-mol', 'two-fragment', 'reorganization-energy')
+MODULE_ORDER = ('polymer', *PREPARATION, DOS, KMC, EXCITON_TRANSPORT, SURFACE_DYNAMICS)
 
 
 @dataclass(frozen=True)
@@ -60,16 +62,18 @@ def _surface_result(control, preparation_report, *, resume):
     return preparation_report['tasks'][SURFACE_DYNAMICS]
 
 
-register_calculation('charge-carrier', CalculationType(tuple(m for m in MODULE_ORDER if m not in (SURFACE_DYNAMICS, DOS)),solver=_charge_result))
+def _exciton_result(control, preparation_report, *, resume):
+    return preparation_report['tasks'][EXCITON_TRANSPORT]
 
 
 def _dos_result(control, preparation_report, *, resume):
     return preparation_report['tasks'][DOS]
 
 
+register_calculation('charge-carrier', CalculationType((*PREPARATION, KMC), solver=_charge_result))
 register_calculation('density-of-states', CalculationType((DOS,), solver=_dos_result, required_modules=(DOS,)))
-register_calculation('exciton', CalculationType((EXTRACTION,), unavailable_reason=
-    'excited-state parameters, exciton couplings and diffusion solver are not yet connected'))
+register_calculation('exciton', CalculationType((EXTRACTION, EXCITON_TRANSPORT),
+    solver=_exciton_result, required_modules=(EXCITON_TRANSPORT,)))
 register_calculation('surface-hopping', CalculationType((EXTRACTION, SURFACE_DYNAMICS),
     solver=_surface_result, required_modules=(SURFACE_DYNAMICS,)))
 
@@ -130,7 +134,8 @@ def route_sections(available, entries, only=None, *, module_switches=None):
             'entry_points': {name: {'do': entries[name]['do'], 'selected': name in selected,
                                    'modules': list(supported[name]),
                                    'required_modules': list(required[name]),
-                                   'missing_required_modules': [m for m in required[name] if m not in tasks],
+                                   'missing_required_modules': [m for m in required[name]
+                                                                if m not in tasks or name not in owners[m]],
                                    'module_selection': {module: entries[name].get(module, 1)
                                                         for module in supported[name]},
                                    'solver_available': CALCULATIONS[name].solver is not None,

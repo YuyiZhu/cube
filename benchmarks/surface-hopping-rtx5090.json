@@ -1,0 +1,315 @@
+[
+  {
+    "model": "fob-sh",
+    "trajectories": 8,
+    "steps": 200,
+    "batch_size": 128,
+    "devices": {
+      "devices": [
+        {
+          "device": 0,
+          "name": "NVIDIA GeForce RTX 5090",
+          "pci_bus": "0000:B8:00.0"
+        }
+      ],
+      "cupy": "13.6.0",
+      "runtime": 12090,
+      "driver": 12080,
+      "precision": "float64/complex128"
+    },
+    "cpu_s": 2.136737334076315,
+    "cuda_s": 3.173127596732229,
+    "speedup": 0.6733852544337593,
+    "errors": {
+      "max_norm_error": 3.1086244689504383e-15,
+      "max_energy_drift_hartree": 3.469446951953614e-18,
+      "max_probability_sum": 4.5102810375396984e-17,
+      "minimum_state_gap_hartree": 1.734723475976807e-18,
+      "minimum_adjacent_state_overlap": 1.1102230246251565e-16,
+      "q_bohr": 1.7763568394002505e-15,
+      "p_au": 5.129230373768223e-14,
+      "energy_hartree": 4.163336342344337e-17,
+      "adiabatic_populations": 2.453592884421596e-14,
+      "diabatic_populations": 2.1649348980190553e-14,
+      "site_amplitudes_real": 1.2656542480726785e-14,
+      "site_amplitudes_imag": 1.1324274851176597e-14,
+      "active_force_hartree_per_bohr": 9.610368056911511e-16,
+      "site_overlap": 4.440892098500626e-16,
+      "site_hamiltonian_hartree": 6.591949208711867e-17,
+      "max_site_connection_per_bohr": 6.071532165918825e-18
+    },
+    "hops": {
+      "accepted": 1,
+      "frustrated": 2
+    },
+    "exits": {
+      "left": 0,
+      "right": 0,
+      "max_steps": 8
+    }
+  },
+  {
+    "model": "fragment-sites",
+    "trajectories": 7,
+    "steps": 100,
+    "batch_size": 5,
+    "devices": {
+      "devices": [
+        {
+          "device": 0,
+          "name": "NVIDIA GeForce RTX 5090",
+          "pci_bus": "0000:B8:00.0"
+        }
+      ],
+      "cupy": "13.6.0",
+      "runtime": 12090,
+      "driver": 12080,
+      "precision": "float64/complex128"
+    },
+    "cpu_s": 0.2772009838372469,
+    "cuda_s": 1.7219526837579906,
+    "speedup": 0.1609806044334989,
+    "errors": {
+      "max_norm_error": 4.0190073491430667e-14,
+      "max_energy_drift_hartree": 3.469446951953614e-18,
+      "max_probability_sum": 2.168404344971009e-18,
+      "minimum_state_gap_hartree": 0.0,
+      "minimum_adjacent_state_overlap": 4.440892098500626e-16,
+      "q_bohr": 1.4230153513872246e-19,
+      "p_au": 2.842170943040401e-14,
+      "energy_hartree": 1.0408340855860843e-17,
+      "adiabatic_populations": 2.942091015256665e-14,
+      "diabatic_populations": 3.5083047578154947e-14
+    },
+    "hops": {
+      "accepted": 1,
+      "frustrated": 0
+    },
+    "exits": {
+      "left": 0,
+      "right": 0,
+      "max_steps": 7
+    }
+  },
+  {
+    "model": "lvc",
+    "trajectories": 7,
+    "steps": 60,
+    "batch_size": 5,
+    "devices": {
+      "devices": [
+        {
+          "device": 0,
+          "name": "NVIDIA GeForce RTX 5090",
+          "pci_bus": "0000:B8:00.0"
+        }
+      ],
+      "cupy": "13.6.0",
+      "runtime": 12090,
+      "driver": 12080,
+      "precision": "float64/complex128"
+    },
+    "cpu_s": 0.15759007586166263,
+    "cuda_s": 0.9316333760507405,
+    "speedup": 0.1691546051405952,
+    "errors": {
+      "max_norm_error": 4.440892098500626e-16,
+      "max_energy_drift_hartree": 8.673617379884035e-19,
+      "max_probability_sum": 3.4220131069073734e-19,
+      "minimum_state_gap_hartree": 1.734723475976807e-18,
+      "minimum_adjacent_state_overlap": 1.1102230246251565e-16,
+      "q_bohr": 0.0,
+      "p_au": 0.0,
+      "energy_hartree": 1.734723475976807e-18,
+      "adiabatic_populations": 4.440892098500626e-16,
+      "diabatic_populations": 7.771561172376096e-16
+    },
+    "hops": {
+      "accepted": 0,
+      "frustrated": 0
+    },
+    "exits": {
+      "left": 0,
+      "right": 0,
+      "max_steps": 7
+    }
+  },
+  {
+    "model": "tully-1",
+    "trajectories": 7,
+    "steps": 110,
+    "batch_size": 5,
+    "devices": {
+      "devices": [
+        {
+          "device": 0,
+          "name": "NVIDIA GeForce RTX 5090",
+          "pci_bus": "0000:B8:00.0"
+        }
+      ],
+      "cupy": "13.6.0",
+      "runtime": 12090,
+      "driver": 12080,
+      "precision": "float64/complex128"
+    },
+    "cpu_s": 0.17272194987162948,
+    "cuda_s": 1.8173052398487926,
+    "speedup": 0.09504289432742771,
+    "errors": {
+      "max_norm_error": 1.4432899320127035e-15,
+      "max_energy_drift_hartree": 0.0,
+      "max_probability_sum": 2.42861286636753e-17,
+      "minimum_state_gap_hartree": 1.734723475976807e-18,
+      "minimum_adjacent_state_overlap": 1.1102230246251565e-16,
+      "q_bohr": 5.551115123125783e-17,
+      "p_au": 3.552713678800501e-15,
+      "energy_hartree": 4.163336342344337e-17,
+      "adiabatic_populations": 5.773159728050814e-15,
+      "diabatic_populations": 5.662137425588298e-15
+    },
+    "hops": {
+      "accepted": 4,
+      "frustrated": 0
+    },
+    "exits": {
+      "left": 0,
+      "right": 7,
+      "max_steps": 0
+    }
+  },
+  {
+    "model": "tully-2",
+    "trajectories": 7,
+    "steps": 110,
+    "batch_size": 5,
+    "devices": {
+      "devices": [
+        {
+          "device": 0,
+          "name": "NVIDIA GeForce RTX 5090",
+          "pci_bus": "0000:B8:00.0"
+        }
+      ],
+      "cupy": "13.6.0",
+      "runtime": 12090,
+      "driver": 12080,
+      "precision": "float64/complex128"
+    },
+    "cpu_s": 0.16957823606207967,
+    "cuda_s": 1.0599070889875293,
+    "speedup": 0.1599934917163998,
+    "errors": {
+      "max_norm_error": 1.1102230246251565e-16,
+      "max_energy_drift_hartree": 6.938893903907228e-18,
+      "max_probability_sum": 2.0328790734103208e-20,
+      "minimum_state_gap_hartree": 0.0,
+      "minimum_adjacent_state_overlap": 0.0,
+      "q_bohr": 0.0,
+      "p_au": 0.0,
+      "energy_hartree": 2.7755575615628914e-17,
+      "adiabatic_populations": 1.1102230246251565e-15,
+      "diabatic_populations": 1.5543122344752192e-15
+    },
+    "hops": {
+      "accepted": 0,
+      "frustrated": 0
+    },
+    "exits": {
+      "left": 0,
+      "right": 7,
+      "max_steps": 0
+    }
+  },
+  {
+    "model": "tully-3",
+    "trajectories": 7,
+    "steps": 110,
+    "batch_size": 5,
+    "devices": {
+      "devices": [
+        {
+          "device": 0,
+          "name": "NVIDIA GeForce RTX 5090",
+          "pci_bus": "0000:B8:00.0"
+        }
+      ],
+      "cupy": "13.6.0",
+      "runtime": 12090,
+      "driver": 12080,
+      "precision": "float64/complex128"
+    },
+    "cpu_s": 0.15125231770798564,
+    "cuda_s": 0.9450668431818485,
+    "speedup": 0.16004404217457227,
+    "errors": {
+      "max_norm_error": 8.881784197001252e-16,
+      "max_energy_drift_hartree": 0.0,
+      "max_probability_sum": 4.235164736271502e-22,
+      "minimum_state_gap_hartree": 0.0,
+      "minimum_adjacent_state_overlap": 1.1102230246251565e-16,
+      "q_bohr": 1.1102230246251565e-16,
+      "p_au": 3.552713678800501e-15,
+      "energy_hartree": 5.551115123125783e-17,
+      "adiabatic_populations": 1.3322676295501878e-15,
+      "diabatic_populations": 8.326672684688674e-16
+    },
+    "hops": {
+      "accepted": 0,
+      "frustrated": 0
+    },
+    "exits": {
+      "left": 0,
+      "right": 7,
+      "max_steps": 0
+    }
+  },
+  {
+    "model": "fob-sh",
+    "trajectories": 128,
+    "steps": 200,
+    "batch_size": 128,
+    "devices": {
+      "devices": [
+        {
+          "device": 0,
+          "name": "NVIDIA GeForce RTX 5090",
+          "pci_bus": "0000:B8:00.0"
+        }
+      ],
+      "cupy": "13.6.0",
+      "runtime": 12090,
+      "driver": 12080,
+      "precision": "float64/complex128"
+    },
+    "cpu_s": 34.330533454194665,
+    "cuda_s": 3.139003957621753,
+    "speedup": 10.936760169045781,
+    "errors": {
+      "max_norm_error": 1.1102230246251565e-15,
+      "max_energy_drift_hartree": 3.469446951953614e-18,
+      "max_probability_sum": 7.632783294297951e-17,
+      "minimum_state_gap_hartree": 4.336808689942018e-19,
+      "minimum_adjacent_state_overlap": 3.3306690738754696e-16,
+      "q_bohr": 1.7763568394002505e-15,
+      "p_au": 1.532107773982716e-13,
+      "energy_hartree": 8.326672684688674e-17,
+      "adiabatic_populations": 2.298161660974074e-14,
+      "diabatic_populations": 2.2093438190040615e-14,
+      "site_amplitudes_real": 1.4932499681208355e-14,
+      "site_amplitudes_imag": 1.554312234475219e-14,
+      "active_force_hartree_per_bohr": 1.1449174941446927e-15,
+      "site_overlap": 4.440892098500626e-16,
+      "site_hamiltonian_hartree": 1.6566609195578508e-16,
+      "max_site_connection_per_bohr": 8.673617379884035e-18
+    },
+    "hops": {
+      "accepted": 22,
+      "frustrated": 44
+    },
+    "exits": {
+      "left": 0,
+      "right": 0,
+      "max_steps": 128
+    }
+  }
+]

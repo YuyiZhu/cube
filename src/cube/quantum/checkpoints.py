@@ -15,7 +15,8 @@ import numpy as np
 
 from .control import CHECKPOINT_METHODS, validate_output
 from .coupling import host
-from .transfer import _evaluate_transfer
+from .config import POD_METHODS, check_scales, pod_only
+from .transfer import _evaluate_transfer, fo_density
 
 
 def save_transfer_checkpoint(mf, filename):
@@ -217,6 +218,8 @@ def calculate_from_checkpoints(job, *, canonicalize_embedded=False):
     """Evaluate a parsed TransferControl without constructing or running SCF."""
     from pyscf import lib
     started = time.perf_counter()
+    from .config import single_method
+    single_method(job.methods)
     job.config.validate()
     if any(method not in CHECKPOINT_METHODS for method in job.methods):
         raise ValueError('saved checkpoints do not define a frozen-density Hamiltonian')
@@ -224,7 +227,8 @@ def calculate_from_checkpoints(job, *, canonicalize_embedded=False):
     lib.num_threads(job.config.threads)
     # POD2 uses the saved final-density Fock. Apply the same stationarity and
     # occupied-subspace checks in standalone postprocessing and the workflow.
-    finalize = canonicalize_embedded or 'pod2' in job.methods
+    check_scales(job.moo_scale_ev or {}, job.methods, job.carriers)
+    finalize = canonicalize_embedded or bool(set(job.methods) & set(POD_METHODS))
     loaded = {name: _load_checkpoint(job.checkpoints[name], job.assume_converged,
                                      canonicalize_embedded=finalize)
               for name in job.checkpoints}
@@ -239,7 +243,7 @@ def calculate_from_checkpoints(job, *, canonicalize_embedded=False):
         raise ValueError('fragment and dimer checkpoint electronic methods differ')
     order = mfa = mfb = None
     groups = job.atom_indices
-    if tuple(job.methods) != ('pod2',):
+    if not pod_only(job.methods):
         mfa, sa, _, _ = loaded['fragment_a']
         mfb, sb, _, _ = loaded['fragment_b']
         order = _ao_mapping(mfa.mol, mfb.mol, mfd.mol, groups)
@@ -263,11 +267,38 @@ def calculate_from_checkpoints(job, *, canonicalize_embedded=False):
     s, fock = xp.asarray(s), xp.asarray(fock)
     mol = mfd.mol
     a, b = ([(mol.atom_symbol(i), tuple(mol.atom_coord(i, unit='Angstrom'))) for i in group] for group in groups)
-    result = _evaluate_transfer(mfa, mfb, mfd, {'dipro': fock}, s, config=job.config,
+    operators = {'dipro': fock}
+    if 'fo_dft' in job.methods:
+        # A converged dimer Fock is NOT the neutral fragment Hamiltonian.
+        # Rebuild it once in native AO order without iterating the dimer.
+        xc = job.fo_xc or records['dimer']['model']
+        if not xc or any(model.lower() != xc.lower() for model in known_models):
+            raise ValueError('FO-DFT requires fo_xc matching the checkpoint functional (or hf)')
+        mf = mol.RHF() if xc.lower() == 'hf' else mol.RKS(xc=xc)
+        mf = mf.density_fit(auxbasis=job.config.auxbasis)
+        mf.verbose = 0
+        mf.max_memory = job.config.max_memory_mb
+        if hasattr(mf, 'grids'):
+            mf.grids.level = job.config.grid_level
+        if job.config.backend == 'gpu':
+            mf = mf.to_gpu()
+        if charges is not None:
+            if job.config.backend == 'gpu':
+                from gpu4pyscf.qmmm.itrf import add_mm_charges
+            else:
+                from pyscf.qmmm import add_mm_charges
+            mm = np.asarray(charges)
+            mf = add_mm_charges(mf, mm[:, :3], mm[:, 3], unit='Bohr')
+        inverse = xp.asarray(np.argsort(order))
+        dm = fo_density(mfa, mfb, s, xp)[xp.ix_(inverse, inverse)]
+        indices = xp.asarray(order)
+        operators['fo_dft'] = xp.asarray(mf.get_fock(dm=dm))[xp.ix_(indices, indices)]
+    result = _evaluate_transfer(mfa, mfb, mfd, operators, s, config=job.config,
                                 methods=job.methods, carriers=job.carriers,
                                 assume_equivalent=job.assume_equivalent, orbital_indices=job.orbital_indices,
                                 xp=xp, scf_records=records, timings={}, started=started, device=device,
-                                gpu_runtime=gpu_runtime, a=a, b=b, ao_order=order, atom_groups=groups)
+                                gpu_runtime=gpu_runtime, a=a, b=b, ao_order=order, atom_groups=groups,
+                                moo_scale_ev=job.moo_scale_ev)
     # SCF settings come from the checkpoints, never from SCFConfig defaults.
     result['input'].pop('config')
     result['input']['postprocessing'] = {
@@ -277,6 +308,10 @@ def calculate_from_checkpoints(job, *, canonicalize_embedded=False):
         'max_pair_leakage': job.config.max_pair_leakage,
         'atom_indices_zero_based': job.atom_indices,
     }
+    if 'fo_dft' in job.methods:
+        result['input']['postprocessing']['fo_dft'] = dict(xc=xc, auxbasis=job.config.auxbasis,
+            grid_level=job.config.grid_level, density='neutral_orthogonalized_occupied_fragments',
+            operator='one_new_fock_build')
     if charges is not None:
         result['input']['embedding'] = {'point_charges_bohr_e': charges,
                                         'mm_net_charge_e': math.fsum(row[3] for row in charges)}
@@ -284,11 +319,15 @@ def calculate_from_checkpoints(job, *, canonicalize_embedded=False):
                                       for name, record in records.items()}
     import json
     result['input_sha256'] = hashlib.sha256(json.dumps(result['input'], sort_keys=True).encode()).hexdigest()
+    sources = {'fo_dft': 'one_new_fock_build', 'moo': 'fragment_orbital_overlap'}
+    by_method = {m: sources.get(m, records['dimer']['operator_source']) for m in job.methods}
     result.update({'workflow': 'saved_pyscf_checkpoints', 'scf_executed': False,
-                   'scope': 'neutral_closed_shell_frozen_geometry_saved_operator',
+                   'scope': ('neutral_closed_shell_frozen_geometry' if set(job.methods).intersection(sources)
+                             else 'neutral_closed_shell_frozen_geometry_saved_operator'),
                    'environment_model': ('finite_fixed_point_charges' if charges is not None else
                                          'not_reconstructed_or_verified_from_saved_results'),
-                   'operator_source': records['dimer']['operator_source'],
+                   'operator_source': next(iter(by_method.values())) if len(set(by_method.values())) == 1 else 'mixed',
+                   'operator_source_by_method': by_method,
                    'control': job.provenance,
                    'model_consistency': 'verified_export_metadata' if all(models) else 'not_available_in_standard_checkpoint',
                    'checkpoint_loading_and_ao_integrals_backend': 'cpu',

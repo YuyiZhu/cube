@@ -2,6 +2,14 @@
 
 # Cube — 有机材料的电子结构与输运动力学
 
+Cube 旨在从**分子动力学（MD）模拟结果或晶体结构**出发，利用 GPU 加速量子化学计算和输运模拟，研究有机材料中**载流子与激子的输运性质**。借助 Cube，可以分析分子堆积和热涨落如何影响电子与空穴的迁移率，以及激子在衰变前的传播距离。
+
+Cube 使用 [GPU4PySCF](docs/site/installation.md) 加速电子结构计算，并探索用 [NVIDIA cuEST](docs/site/surface-cuda.md) 加速量子化学积分。动力学方面，[单载流子 KMC](docs/site/gpu-kmc.md) 支持 GPU 并行模拟多条独立轨迹，[单激子 KMC](docs/site/exciton.md) 当前在 CPU 上运行。
+
+## 快速开始
+
+在 yy 的 CUDA 12.8 服务器上，请按 [从 Git 拉取到离线编译安装](examples/yy/README.md) 操作。安装脚本使用该账户已有的 Python 3.11 和离线工具包。
+
 Cube 集成分支为 `feat/cube`。首次使用可执行：
 
 ```bash
@@ -14,18 +22,42 @@ ctest --test-dir build/cmake --output-on-failure
 uv run --no-sync cube examples/dos/input
 ```
 
-Cube 提供四语言通用 KMC、MD 帧提取、CPU/GPU 转移积分、冻结 MM 重组能、独立载流子 GPU KMC 及量化驱动的分子表面跳跃。
+聚合物算例提供 [P3HT 全原子回映射和共轭段识别](examples/p3ht/backmap.md)，可从 LAMMPS 粗粒化轨迹生成带键坐标和片段表。
+
+Cube 提供四语言通用 KMC、MD 帧提取、CPU/GPU 转移积分、冻结 MM 重组能、独立载流子 GPU KMC、单激子传输及量化驱动的分子表面跳跃。
+参见[转移积分的方法与数据要求](docs/site/transfer-methods.md)、[乙烯 ET-FMO 控制文件](examples/quantum/methods/input)和[空穴与电子耦合对照表](benchmarks/ethene-transfer-methods.csv)。
 态密度模块支持 PySCF 单体和周期晶胞的元素投影、垂直电离与电子添加能级分布，以及正交和非正交紧束缚模型。
 独立命令为 `cube-kmc`、`cube-transfer`、`cube-dos` 和 `cube-surface-hopping`。Python 工作流入口为 `python -m cube`。兼容命令 `wren` 和旧版 Python 导入路径可继续用于已有脚本。
 
 [旧版本在线手册](https://wren-manual-tiny-cube.leguan12138.chatgpt.site) · [手册源码](docs/site/index.md) · [DOS 理论](docs/site/dos-theory.md) · [DOS 使用](docs/site/dos-guide.md) · [软件调研与证据](docs/research/README.md) · [输运理论契约](docs/research/transport-theory.md) · [cube 架构与实施路线](docs/plans/2026-11-05-cube-carrier-transport-design.md)
+
+## 先跑一个动力学例子
+
+已有本地源码时直接在仓库根目录运行。下列示例在 CPU 上运行，参数用于核验程序。第一次运行会写入 `build/`，复用相同输入和结果时加 `--resume`。
+
+```bash
+uv sync --locked --extra transport --extra dynamics
+uv run --no-sync cube examples/charge-carrier/traps/input-capture --check
+uv run --no-sync cube examples/charge-carrier/traps/input-capture
+uv run --no-sync cube examples/exciton/input
+uv run --no-sync cube examples/surface-hopping/fragment-sites.input
+```
+
+| 想回答的问题 | 解读结果 |
+|---|---|
+| 自定义事件如何推进物理时间 | [四语言 KMC 入门](docs/site/kmc-core.md) |
+| 载流子迁移率和注入后陷阱俘获概率是多少 | [迁移率](docs/site/carrier-guide.md) · [首次俘获](docs/site/first-capture.md) |
+| 中性激发在衰变前传了多远 | [有向转移、猝灭和真实 MD 几何](docs/site/exciton.md) |
+| 如何用原子级片段轨道模拟单载流子动力学 | [FOB-SH 与 PySCF 轨道投影](docs/site/fob-sh.md) |
+| 如何在 GPU 上并行推进表面跳跃轨迹 | [CUDA 配置、数值对照与性能](docs/site/surface-cuda.md) |
+| 片段布居、净电荷和跃迁次数如何随时间变化 | [表面跳跃与收敛检查](docs/site/fragment-hopping.md) |
 
 ## 源码目录
 
 | 路径 | 职责 |
 |---|---|
 | `src/cube/workflow/` | 解析 `input`、调度模块和读取 MD 帧。`dimers.py` 是提取入口，`neighbors.py` 负责周期邻居，`hdf_archive.py` 负责 HDF5 读写。 |
-| `src/cube/quantum/`、`dos/`、`transport/`、`surface_hopping/` | 分别实现电子耦合、态密度与电容、载流子输运和表面跳跃。 |
+| `src/cube/quantum/`、`dos/`、`transport/`、`exciton/`、`surface_hopping/` | 分别实现电子耦合、态密度与电容、载流子输运、激子输运和表面跳跃。 |
 | `src/cube/` | 通用 Python KMC 内核、速率和模型。共享的结果写入与文件校验位于 `_files.py`。 |
 | `src/wren/` | 旧版 Python 导入和命令入口的兼容层。 |
 | `cpp/`、`rust/`、`fortran/` | 三种原生 KMC 实现，由根目录的 CMake 统一构建。 |
@@ -38,21 +70,23 @@ Cube 提供四语言通用 KMC、MD 帧提取、CPU/GPU 转移积分、冻结 MM
 
 ```bash
 uv sync --locked --extra workflow
-./cube input --plan
-./cube input --only get_dimers_monomers_fragments
-uv run --locked cube-xyz frame2000.mol8 --root ./mol/step20/geometry.h5 -o mol8.xyz
-uv run --locked xyz2gjf mol8.xyz mol8.gjf
+uv run --no-sync cube input --plan
+uv run --no-sync cube input --only get_dimers_monomers_fragments
+uv run --no-sync cube-xyz frame2000.mol8 --root ./mol/step20/geometry.h5 -o mol8.xyz
+uv run --no-sync xyz2gjf mol8.xyz mol8.gjf
 ```
 
 [控制文件与所有字段说明](docs/cube-input.md)。实际 anneal_a 最后一帧已提取 100 个完整分子和 550 个 dimer，并与参考脚本逐项一致。`--resume` 复用选定且已实现阶段的一致成功结果；GPU 引擎需要安装 `quantum-cuda13` 可选依赖。
 
-`input` 最前面的 `$charge-carrier/$exciton/$surface-hopping` 是主模块，负责组织完整计算。下层子模块也有 `do`：`1` 独立请求执行，即使所有主模块关闭也有效；`0` 禁用该子模块；省略时由主模块自动调度。同一模块的多个请求只执行一次。本载流子分支已接通静态零场及有限场单粒子 Marcus KMC、扩散/迁移率张量和统计诊断；表面跳跃可用 Tully/LVC 模型，也可由 PySCF SA-CASSCF 提供逐步计算的分子能量、梯度和导数耦合。详见[入口路由](docs/cube-input.md#顶层计算入口与模块路由)与[分支开发说明](docs/development-branches.md)。
+`$charge-carrier`、`$exciton`、`$surface-hopping` 和 `$density-of-states` 分别组织计算。子模块 `do=1` 独立请求运行，`do=0` 禁用，省略时由主模块调度。同一子模块只执行一次。`--plan` 检查路由，`--check` 进一步核验执行条件和已有参数网络。详见[入口路由](docs/cube-input.md#顶层计算入口与模块路由)与[分支开发说明](docs/development-branches.md)。
 
 独立单体示例（所有主模块均为 0，只有 one-mol 为 1）：`uv run --extra quantum cube examples/modules/input`。无需为调用基础功能开启载流子、激子或表面跳跃计算。
 
 主模块内可逐项选择 `get_dimers_monomers/one-mol/two-mol/reorganization-energy/kmc=0/1`。子模块本身 do 被注释时由主模块调度；若另设 do=1，仍是独立请求。完整字段和已有量化数据的接法见 [载流子流程](docs/charge-carrier.md)。
 
 无需量化即可运行验证例子：`uv run --extra transport cube examples/charge-carrier/input`。该示例使用合成周期链。[GPU KMC](docs/site/gpu-kmc.md) 支持同一入口、静态材料网络与独立随机轨迹。
+
+[电子俘获与释放对照](examples/charge-carrier/traps/README.md)给出同一主链加入局域电子态前后的迁移率、占据率和驻留时间。在 `$kmc` 中用 `trap-sites` 标记已有位点，CPU 和 GPU 均按所有轨迹的实际等待时间统计。示例使用假设参数。
 
 新增 `frame_step` 多帧提取和 `monomers-qmmm-cutoff` 单体环境簇，支持后续量化逐帧调度；真实轨迹 1980/2000 帧及断点续算结果见[多帧提取验证](runs/frame_extraction_2026-11-08/README.md)。
 
@@ -93,7 +127,7 @@ uv run --locked --extra quantum-cuda13 cube-transfer \
   --fragment-a examples/quantum/ethylene_a.xyz \
   --fragment-b examples/quantum/ethylene_b.xyz \
   --backend gpu --basis def2-svp --xc b3lyp \
-  --method dipro --method frozen_density --output build/transfer.json
+  --method dipro --output build/transfer.json
 ```
 
 CPU 使用 `--extra quantum` 和 `--backend cpu`。材料 KMC 可单独安装 `--extra transport-cuda13`。QM/MM 重组能使用 `cube input`，详见[冻结 MM 控制说明](docs/cube-input.md#冻结-mm-的-qmmm-四点法)。独立转移积分仍使用真空模型。

@@ -10,6 +10,18 @@ from cube.quantum.cli import _write_result
 from cube.reorganization import ElectronicState
 
 
+def resolve_reorganization_index(path, index):
+    """Resolve site results relative to the index, both for routing and KMC."""
+    if not isinstance(index, dict):
+        raise ValueError('KMC reorganization index must map molecule IDs to paths')
+    paths = {}
+    for identity, value in index.items():
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f'invalid reorganization path for site {identity}')
+        paths[str(identity)] = str((Path(path).parent / value).resolve())
+    return paths
+
+
 def analyze_existing(settings, *, resume=False):
     from cube import reorganization
     from .reorganization_methods import ANALYSIS_METHODS
@@ -57,6 +69,8 @@ def parallel_reorganization(settings, data, records, source, control_dir, resume
         raise ValueError('no monomers selected for reorganization energy')
     directory = Path(settings.get('output', data['root']/'reorganization'))
     context = dict(control_dir=str(control_dir), frame=source.frame if isinstance(source, ArchiveFrame) else None)
+    if isinstance(source, ArchiveFrame) and source.verified_version is not None:
+        context['archive_version'] = source.verified_version
     entries = _run_batch('reorganization', ids, settings, resume, slurm=slurm, context=context)
     outputs, review = {}, {}
     for identity, entry in zip(ids, entries, strict=True):
@@ -77,7 +91,8 @@ def reorganization_shard(request):
     from .runner import _atoms, _load_dataset, _select
 
     settings, context = request['settings'], request['context']
-    source = (ArchiveFrame(Path(settings['input']), context['frame'])
+    version = tuple(context['archive_version']) if 'archive_version' in context else None
+    source = (ArchiveFrame(Path(settings['input']), context['frame'], version)
               if context['frame'] is not None else None)
     data = _load_dataset(settings, source, Path(context['control_dir']))
     records = _select(data['monomers'], request['items'], 'molecules')

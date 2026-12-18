@@ -2,7 +2,45 @@
 from dataclasses import dataclass
 import math
 
-METHODS = ('dipro', 'frozen_density', 'esid', 'orbital_gmh', 'pod2')
+POD_METHODS = ('pod', 'pod2', 'pod2l', 'pod2gs')
+CHECKPOINT_METHODS = ('dipro', 'et_fmo', 'fo_dft', 'esid', 'orbital_gmh', 'orbital_fcd', 'moo', *POD_METHODS)
+METHODS = (*CHECKPOINT_METHODS, 'frozen_density')
+STATE_METHODS = ('gmh', 'fcd', 'cdft', 'almo', 'msdft2')
+EXTERNAL_METHODS = ('indo_s', 'zindo_s', 'scc_dftb', 'fo_dftb', 'dftb1', 'dftb3')
+DATA_METHODS = (*STATE_METHODS, *EXTERNAL_METHODS, 'aom', 'moo')
+
+
+def canonical(name):
+    if not isinstance(name, str):
+        raise ValueError('expected a transfer method name')
+    key = name.strip().lower().replace('-', '_').replace('/', '_')
+    return {'esd': 'esid', 'pos2gs': 'pod2gs', 'cdft_ci': 'cdft', 'ef_fmo': 'et_fmo',
+            'ms_dft2': 'msdft2', 'fodft': 'fo_dft', 'pod2_l': 'pod2l',
+            'pod2_gs': 'pod2gs'}.get(key, key)
+
+
+def single_method(methods):
+    """Preserve the one-element sequence used in settings and report schemas."""
+    if len(methods) != 1:
+        raise ValueError('select exactly one transfer method per calculation')
+    return methods[0]
+
+
+def pod_only(methods):
+    return bool(methods) and set(methods) <= set(POD_METHODS)
+
+
+def needs_monomers(settings):
+    return 'method-data-dir' not in settings and not pod_only(settings.get('transfer-integrals-method'))
+
+
+def check_scales(scales, methods, carriers):
+    required = set(carriers) if 'moo' in methods else set()
+    if set(scales) != required:
+        raise ValueError('give one signed moo_scale_ev per requested carrier only when using MOO')
+    for value in scales.values():
+        if type(value) not in (int, float) or not math.isfinite(value) or not value:
+            raise ValueError('MOO requires a finite, nonzero scale in eV')
 
 
 @dataclass(frozen=True)

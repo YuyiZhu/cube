@@ -3,23 +3,29 @@
 需要 Python 3.11 或更新版本，使用 uv 管理 Python 包和可选依赖。
 新集成工作区位于 `cube`，命令均在该仓库根目录运行。
 
-当前实现发布在现有 GitHub 仓库的 `feat/cube` 分支，原 `main` 和开发分支保留：
+本手册随源代码版本构建。已有源码目录时可直接进入目录。远端的集成分支为 `feat/cube`，本地尚未发布的修改需使用对应的源码包。
 
 ```bash
-git clone --branch feat/cube https://github.com/Tiny-Cube/cube.git cube
+git clone --branch feat/cube https://github.com/YuyiZhu/cube.git cube
 cd cube
 ```
 
 ```bash
 uv sync --locked --extra workflow --extra transport --extra dynamics --extra dos
-uv run cube --help
-uv run cube-dos --help
-uv run cube-transfer --help
-uv run cube-surface-hopping --help
-uv run cube-kmc --help
+uv run --no-sync cube --help
+uv run --no-sync cube-dos --help
+uv run --no-sync cube-transfer --help
+uv run --no-sync cube-surface-hopping --help
+uv run --no-sync cube-kmc --help
 ```
 
-GPU 分子量化使用锁定的 GPU4PySCF/CuPy/CUDA 依赖，需要实际兼容的 NVIDIA GPU 与驱动：
+只跑[通用 KMC](kmc-core.md)可使用 `uv sync --locked`。从已有网络计算[迁移率](carrier-guide.md)或[首次俘获](first-capture.md)只需加 `--extra transport`。重复同步时一次列出所需的全部 extra，避免移除前一次安装的依赖。
+
+[单激子 KMC](exciton.md) 可只用标准库。解析对照和[片段表面跳跃](fragment-hopping.md)需要 `--extra dynamics`，从 MD 归档准备激子网络需要 `--extra workflow`。
+
+[表面跳跃的 GPU 版](surface-cuda.md) 可单独安装。支持 CUDA 13 的驱动可用 `uv sync --locked --extra dynamics-cuda13`。
+
+GPU 分子量化使用锁定的 GPU4PySCF/CuPy/CUDA 依赖，需要兼容的 NVIDIA GPU 与驱动。
 
 ```bash
 uv sync --locked --extra workflow --extra quantum-cuda13
@@ -60,7 +66,7 @@ cmake -S . -B build/manual -DCUBE_BUILD_DOCS=ON -DBUILD_TESTING=OFF \
   -DCUBE_BUILD_CPP=OFF -DCUBE_BUILD_FORTRAN=OFF -DCUBE_BUILD_RUST=OFF \
   -DCUBE_BUILD_PYTHON=OFF -DPython3_EXECUTABLE="$PWD/.venv/bin/python"
 cmake --build build/manual --target cube_docs
-uv run --no-sync python -m http.server 38501 --directory build/manual/html
+uv run --no-sync python -m http.server 38501 --bind 127.0.0.1 --directory build/manual/html
 ```
 
 生成的入口为 `build/manual/html/index.html`。可选执行

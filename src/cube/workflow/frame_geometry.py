@@ -1,6 +1,6 @@
 """Read a monomer by frame/molecule key or assemble a periodic QM pair in memory."""
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import re
@@ -15,9 +15,17 @@ from cube.quantum.geometry import parse_xyz
 class ArchiveFrame:
     path: Path
     frame: int
+    verified_version: tuple | None = field(default=None, compare=False, repr=False)
 
     def __fspath__(self):
         return str(self.path)
+
+
+def archive_version(path):
+    """Detect replacement or edits between frame selection and a worker read."""
+    stat = Path(path).stat()
+    # Device numbers can differ across Slurm nodes sharing the same archive.
+    return stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
 def selected_frames(start, step, count):
@@ -50,7 +58,7 @@ def load_frame(path, data=None, *, frame=None):
     """Load centered molecular coordinates for existing QM, embedding and DOS clients."""
     if is_archive(path):
         from .hdf_archive import read_frame
-        return read_frame(Path(path), path.frame if isinstance(path, ArchiveFrame) else frame)
+        return read_frame(path, path.frame if isinstance(path, ArchiveFrame) else frame)
     path = Path(path)
     if data is None:
         data = json.loads(path.read_text())

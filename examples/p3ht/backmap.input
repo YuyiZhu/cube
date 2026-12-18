@@ -1,0 +1,12 @@
+$polymer
+do = 1
+model = p3ht
+lammps-data = pack.data
+lammps-dump = trajectory.dump
+lammps-units = real
+lammps-timestep = 4
+frame = -1
+torsion-cutoff = 45
+iterations = 2000
+output = all-atom
+$end

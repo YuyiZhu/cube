@@ -34,7 +34,8 @@ class CarrierControlTests(unittest.TestCase):
             p=Path(directory);path=p/'input'
             path.write_text('$charge-carrier\ndo=0\nkmc=0\n$end\n$kmc\ndo=0\ninput=missing.json\nbackend=unused\n$end\n')
             self.assertEqual(load_input(path).plan()['tasks'],[])
-            for settings in ({'samples':'4'},{'duration':'nan'},{'fit-start':'1'}, {'backend':'unavailable'},{'seed':'-1'}):
+            for settings in ({'samples':'4'},{'duration':'nan'},{'fit-start':'1'}, {'backend':'unavailable'},{'seed':'-1'},
+                             {'electron-duration':'0'}, {'hole-duration':'inf'}, {'carriers':'hole','electron-duration':'1e-9'}):
                 with self.assertRaises(ValueError):normalize(settings,p)
 
 
@@ -147,6 +148,24 @@ class CarrierPhysicsTests(unittest.TestCase):
                                        for axis in field_step*np.eye(3)]).T
                 np.testing.assert_allclose(mobility['tensor_cm2_Vs'], 1e4*charge*derivative, rtol=1e-8, atol=1e-11)
 
+    def test_stationary_response_with_rarely_visited_jump_state(self):
+        from cube.models import Edge
+        from cube.transport.response import stationary_response
+
+        # Symmetric rates give uniform time occupancy even though the fifth
+        # site's jump flux is more than twelve orders of magnitude smaller.
+        rates = self.np.array([
+            [0, 1, 1e-4, 1e-2, 1e-13],
+            [1, 0, 1e-13, 1e-3, 1e-14],
+            [1e-4, 1e-13, 0, 1, 1e-14],
+            [1e-2, 1e-3, 1, 0, 1e-13],
+            [1e-13, 1e-14, 1e-14, 1e-13, 0],
+        ])
+        edges = [Edge(i, j, rates[i, j], (0., 0., 0.))
+                 for i, j in zip(*rates.nonzero())]
+        pi, _, _ = stationary_response(5, edges, [], .025, rank=0)
+        self.np.testing.assert_allclose(pi, .2, rtol=1e-9)
+
     def test_directional_symmetric_limit_and_bounded_dimer(self):
         from cube.transport.network import prepare_rates
         from cube.transport.xtp_rates import XTP_KB_EV_K
@@ -229,6 +248,20 @@ class CarrierWorkflowTests(unittest.TestCase):
         self.assertFalse((self.root/'result/hole_xtp_rates.csv').exists())
         (self.root/'result/hole.kmc').write_text('tampered')
         with self.assertRaisesRegex(ValueError,'missing/changed'):run_workflow(control,resume=True)
+
+    def test_carrier_durations_reach_observation_grids_and_report(self):
+        import numpy as np
+        from cube.workflow.runner import run_workflow
+        self.control()
+        self.path.write_text(self.path.read_text().replace(
+            'carriers=hole', 'carriers=electron,hole\nelectron-duration=3e-10'))
+        with redirect_stdout(io.StringIO()):
+            run_workflow(load_input(self.path))
+        result=json.loads((self.root/'result/result.json').read_text())
+        for carrier, duration in [('electron',3e-10), ('hole',1e-10)]:
+            self.assertEqual(result['carriers'][carrier]['duration_s'],duration)
+            with np.load(self.root/'result'/f'{carrier}_samples.npz') as samples:
+                self.assertEqual(samples['time_s'][-1],duration)
 
     def test_standalone_without_active_parent_and_event_cap_partial(self):
         from cube.workflow.runner import run_workflow

@@ -1,4 +1,5 @@
 """Write and read the Cube fixed-topology HDF5 extraction schema."""
+from contextlib import contextmanager
 import errno
 import hashlib
 import json
@@ -11,7 +12,7 @@ import numpy as np
 
 from cube._files import fingerprint
 from .fragments import read_core, validate_fragments
-from .frame_geometry import selected_frames
+from .frame_geometry import ArchiveFrame, archive_version, selected_frames
 from .neighbors import contact_images, dimer_shell, _mm_shells
 
 SCHEMA = 'wren-geometry/1'
@@ -195,6 +196,17 @@ def _digest(h):
     return sha.hexdigest()
 
 
+def verify_content(h):
+    """Verify an open archive when it declares a Cube logical-content digest."""
+    expected = h.attrs.get('content_sha256')
+    if expected is None:  # Earlier archives and external GDMA/Thole inputs.
+        return
+    if isinstance(expected, bytes):
+        expected = expected.decode('ascii')
+    if not isinstance(expected, str) or expected != _digest(h):
+        raise ValueError(f'geometry archive content changed (content_sha256 mismatch): {h.filename}')
+
+
 def _publish(staged, dest):
     """Publish a closed archive without replacing another writer's result."""
     try:
@@ -291,16 +303,23 @@ def write_archive(settings, provenance, trajectory, resume):
     return dest
 
 
-def _open(path):
-    h = h5py.File(path, 'r')
-    if h.attrs.get('schema') not in (SCHEMA, FRAGMENT_SCHEMA) or h.attrs.get('coordinate_unit') != 'angstrom':
-        h.close()
-        raise ValueError(f'expected a Cube geometry Angstrom archive: {path}')
-    return h
+@contextmanager
+def _open(path, *, metadata_only=False):
+    with h5py.File(Path(path), 'r') as h:
+        if h.attrs.get('schema') not in (SCHEMA, FRAGMENT_SCHEMA) or h.attrs.get('coordinate_unit') != 'angstrom':
+            raise ValueError(f'expected a Cube geometry Angstrom archive: {path}')
+        # Workflow frame selections come from frame_summary, which checks
+        # the whole archive once before dispatching individual frames.
+        if isinstance(path, ArchiveFrame) and path.verified_version is not None:
+            if path.verified_version != archive_version(path):
+                raise ValueError(f'geometry archive changed after frame selection: {path.path}')
+        elif not metadata_only:
+            verify_content(h)
+        yield h
 
 
 def archive_schema(path):
-    with _open(path) as h:
+    with _open(path, metadata_only=True) as h:
         return h.attrs['schema']
 
 

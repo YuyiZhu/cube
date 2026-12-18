@@ -1,0 +1,17 @@
+{
+  "schema": "cube-charge-network-1",
+  "lattice_angstrom": [[10, 0, 0], [0, 10, 0], [0, 0, 10]],
+  "sites": [
+    {"id": "A", "position_angstrom": [0, 0, 0], "free_energy_ev": {"electron": 0.0}},
+    {"id": "Na1", "position_angstrom": [0, 3, 0], "free_energy_ev": {"electron": -0.05}}
+  ],
+  "pairs": [
+    {"id": "A_A_img_1_0_0", "source": "A", "target": "A", "image": [1, 0, 0],
+     "coupling_ev": {"electron": 0.008}, "reorganization_ev": {"electron": 0.35}},
+    {"id": "A_Na1", "source": "A", "target": "Na1", "image": [0, 0, 0],
+     "coupling_ev": {"electron": 0.005}, "reorganization_ev": {"electron": 0.35}}
+  ],
+  "provenance": {
+    "scope": "Synthetic reversible side trap on a periodic chain. All energies and couplings are hypothetical. Na1 is a label only."
+  }
+}

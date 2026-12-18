@@ -423,6 +423,12 @@ dynamics = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
+dynamics-cuda13 = [
+    { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "curand", "cusolver", "cusparse", "nvrtc"] },
+    { name = "cupy-cuda13x" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
 quantum = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -461,8 +467,10 @@ workflow = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cuda-toolkit", extras = ["cublas", "cudart", "cufft", "curand", "cusolver", "cusparse", "nvrtc"], marker = "extra == 'dynamics-cuda13'", specifier = "==13.5.0" },
     { name = "cuda-toolkit", extras = ["cublas", "cudart", "cufft", "curand", "cusolver", "cusparse", "nvrtc"], marker = "extra == 'quantum-cuda13'", specifier = "==13.5.0" },
     { name = "cuda-toolkit", extras = ["cudart", "nvrtc"], marker = "extra == 'transport-cuda13'", specifier = "==13.5.0" },
+    { name = "cupy-cuda13x", marker = "extra == 'dynamics-cuda13'", specifier = "==13.6.0" },
     { name = "cupy-cuda13x", marker = "extra == 'quantum-cuda13'", specifier = "==13.6.0" },
     { name = "cupy-cuda13x", marker = "extra == 'transport-cuda13'", specifier = "==13.6.0" },
     { name = "furo", marker = "extra == 'docs'", specifier = ">=2024.8" },
@@ -476,6 +484,7 @@ requires-dist = [
     { name = "myst-parser", marker = "extra == 'docs'", specifier = ">=4,<6" },
     { name = "numpy", marker = "extra == 'dos'", specifier = ">=2.0,<2.6" },
     { name = "numpy", marker = "extra == 'dynamics'", specifier = ">=2.0,<2.6" },
+    { name = "numpy", marker = "extra == 'dynamics-cuda13'", specifier = ">=2.0,<2.6" },
     { name = "numpy", marker = "extra == 'quantum'", specifier = ">=2.0,<2.6" },
     { name = "numpy", marker = "extra == 'quantum-cuda13'", specifier = ">=2.0,<2.6" },
     { name = "numpy", marker = "extra == 'transport'", specifier = ">=2.0,<2.6" },
@@ -490,7 +499,7 @@ requires-dist = [
     { name = "scipy", marker = "extra == 'transport-cuda13'", specifier = ">=1.13" },
     { name = "sphinx", marker = "extra == 'docs'", specifier = ">=8,<10" },
 ]
-provides-extras = ["dos", "docs", "dynamics", "transport", "transport-cuda13", "quantum", "workflow", "quantum-cuda13"]
+provides-extras = ["dos", "docs", "dynamics", "dynamics-cuda13", "transport", "transport-cuda13", "quantum", "workflow", "quantum-cuda13"]
 
 [[package]]
 name = "cuda-toolkit"

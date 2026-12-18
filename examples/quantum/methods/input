@@ -1,0 +1,13 @@
+$two-mol
+do = 1
+input = manifest.json
+output = ../../../build/transfer-demo/et-fmo
+qc-engine = pyscf
+method = b3lyp
+basis-set = 6-311G(d)
+threads = 2
+grid-level = 2
+conv-tol = 1e-10
+carriers = hole,electron
+transfer-integrals-method = ET-FMO
+$end

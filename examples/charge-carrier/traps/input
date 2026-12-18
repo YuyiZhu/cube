@@ -1,0 +1,14 @@
+# 教学模型。Na1 的自由能、重组能和耦合均为假设值。
+$kmc
+do = 1
+input = chain-with-trap.json
+trap-sites = Na1
+output = ../../../build/charge-carrier/traps/explicit
+carriers = electron
+temperature = 300
+trajectories = 2048
+duration = 2e-9
+samples = 51
+seed = 42
+trace-trajectories = 0
+$end

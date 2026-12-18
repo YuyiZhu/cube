@@ -1,0 +1,11 @@
+# 从一个局域激发出发，在无限周期链上传播，直到衰变或达到时限。
+$exciton
+do = 1
+get_dimers_monomers = 0
+exciton-transport = 1
+$end
+
+$exciton-transport
+input = chain.toml
+output = ../../build/exciton/chain
+$end

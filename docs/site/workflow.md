@@ -2,6 +2,7 @@
 
 `cube input` 解读 `$section ... $end` 控制文件。所有相对路径以控制文件所在目录为基准。
 `--plan` 只检查配置、显示任务选择，不读取轨迹、执行 SCF 或探测 GPU。
+`--check` 还会校验工作流依赖与已给定的 KMC 参数网络。选定的量化任务必须覆盖下游要计算的载流子通道。已有网络的检查需要 `transport` 依赖。
 
 仓库根目录的 `input` 以 GROMACS 为 MD 输入。以下是其中的提取段，所有距离单位为 Å。
 
@@ -29,9 +30,12 @@ TPR 提供拓扑和分子类型，GRO 核对原子顺序，XTC 提供选中帧�
 
 ## 模块独立与主流程
 
-主模块 `$charge-carrier`、`$surface-hopping`、`$density-of-states` 组织各自子模块。
-子模块 `do=1` 独立请求运行；`do=0` 禁用；省略时由主流程组织，多个请求只运行一次。
+主模块 `$charge-carrier`、`$exciton`、`$surface-hopping`、`$density-of-states` 组织各自子模块。
+子模块 `do=1` 独立请求运行，`do=0` 禁用，省略时由主流程组织。多个请求只运行一次。
+筛选后只加载选中任务所需的路径，仍检查所有段的语法和开关。`--only two-mol` 运行 DIPRO 时可沿用单体量化设置，但从对应 dimer 数据集读取单体。
 主模块显式要求某子模块、而子模块显式关闭时会在科学计算前报冲突。
+
+要只运行[激子传输](exciton.md)，可用 `cube examples/exciton/input`。要跟踪[片段布居](fragment-hopping.md)，可用 `cube examples/surface-hopping/fragment-sites.input`。两个例子均可加 `--check`，同次运行请分别指定输出目录。`--only` 选择主入口时，独立请求的子模块仍保留。若要严格限定子模块，可指定 `--only exciton-transport` 或 `--only surface-hopping-dynamics`。
 
 ```text
 $density-of-states
@@ -49,8 +53,9 @@ $end
 ```
 
 DOS 当前要求先存在提取清单，可独立调用；不隐式替换已有材料的量化设置。
-`--resume` 只复用输入、实现指纹及产物哈希一致的成功结果；失败任务请用新目录，
-不能把存在旧输出当作已完成。
+`--resume` 对已结束的材料 KMC 复用校验一致的结果，包括 `partial`。要继续增加采样请换新目录。具体状态及诊断见[载流子指南](carrier-guide.md)。
+
+读取有 `content_sha256` 的 HDF5 数据时会核验内容。量化与 KMC 要自动衔接时，请让两者使用同一个几何归档和相同帧号，省略 `$kmc` 对应的外部参数路径。如果显式引用外部参数文件，量化结果请写到不同目录，避免覆盖正在读取的数据。
 
 ## 显式冻结簇输入
 
@@ -95,6 +100,8 @@ $end
 
 `$one-mol` 和 `$two-mol` 各自接受 `use-qmmm = true`。单体从 HDF5 的 `neighbors/monomer` 取得此分子的环境，分子对从 `neighbors/dimer` 取得这一对的环境。Cube 按帧读取邻居、原子电荷和周期镜像，对 QM 与 MM 坐标作相同平移，然后在这个冻结点电荷场中计算单点。打开单体开关需要带电荷及邻居索引的 HDF5。中性单体的一次 SCF 给出中性态的能量和轨道，要构造充电能还需要相应带电态的能量。气相 DOS 检查点池会区分嵌入态与真空态。
 
+每次运行只选择一种方法，例如 `transfer-integrals-method = ET-FMO`。逐对 JSON、CSV 和 KMC 使用同一种方法。参见[转移积分的计算与方法选择](transfer-methods.md)，其中还包括多电子态、半经验和重叠模型的独立数据入口。
+
 DIPRO 使用同一个分子对外场中的 A、B、AB 三个单点。选择 `transfer-integrals-method = POD2` 时，只计算完整 AB 的一个单点，计算中的原子分块取自 HDF5 里的两个完整分子。在原始 AO 基组中，对每个片段分别解 $F_{AA} C_A=S_{AA} C_A\varepsilon_A$ 和 B 的对应方程。每一对所选轨道的交叠为 $s=c_A^\mathsf T S_{AB}c_B$，裸矩阵元为 $h=c_A^\mathsf T F_{AB}c_B$。Cube 按下式给出有效耦合
 
 $$
@@ -114,6 +121,14 @@ $$
 `total_mem` 是主机内存，1 GB = 1000 MB，1 GiB = 2³⁰ 字节。启动前检查同时活跃的量化任务的 `max-memory-mb` 之和；运行中每秒采样工作进程组的比例驻留内存（PSS），超额终止并报错。Python、CUDA 主机侧和 I/O 也需要内存，设置时宜在 SCF 预算之上留出空间。Slurm 的 `--mem` 提供作业级内存分配和集群配置的硬限制。CUDA 显存在每张卡上独立管理。
 
 在 `gpu-sui` 上从 `~/codex` 下的计算目录提交。双卡测试在 sbatch 脚本中使用 `--nodes=1`、`--ntasks=1`、`--cpus-per-task=4`、`--gres=gpu:5090:2` 和 `--mem=16G`，相应模块设 `gpu-count=2`、`threads=2`。在作业内执行 `srun cube input`，Cube 沿用调度器分配的设备。先用 `cube input --plan` 查看各阶段的 `resource_requests`，该命令可在无 GPU 的主机上执行。实际运行还会检查 Slurm 配额和 Linux 可用 CPU。
+
+## 单节点同时运行单体、二聚体和重组能
+
+在 `$device_source` 加入 `parallel_quantum = 1`。按原有开关选中至少两个分子量化模块时，Cube 会同时运行选中的 `$one-mol`、`$two-mol`、`$reorganization-energy`。省略或设为 0 时按顺序执行。只支持单节点 `executor = local`，可用 Slurm 申请该节点的资源。外部能量分析、片段对、DOS、KMC 等沿用顺序调度。
+
+每个并发模块使用独立的 CPU 和 GPU，采用互不重叠的输出目录。资源上限必须覆盖各模块需求之和，超限在启动前报错。例如三个模块各用一张卡、两个线程和 4000 MB 主机内存，合计至少 3 张卡、6 个逻辑 CPU 和 12000 MB 主机内存，另为库与工作区留余量。用 `cube input --plan` 查看 `parallel_group.total`，运行报告中的 `resources.parallel_group.assignments` 记录各进程的分配及时段。
+
+真空 DIPRO 在同一帧内同时计算单体与二聚体 SCF，投影前等待该帧单体检查点，按几何和计算设置匹配后复用。重组能优化独立进行。POD2 不需要单体轨道。提取完成后才启动并发组，汇总完成后才启动后续输运。可参考源码的 `examples/yy/parallel.input` 和 `examples/yy/parallel.sbatch`，几何文件来自 `examples/quantum/methods/manifest.json`。
 
 ## 用 Slurm 将同一份 input 分到多个节点
 

@@ -12,6 +12,7 @@ html_logo = '../../src/cube/assets/cube.svg'
 html_favicon = html_logo
 html_static_path = ['_static']
 html_css_files = ['cube.css']
+html_js_files = ['capture-demo.js']
 language = 'zh_CN'
 html_search_options = {'dict': str(Path(__file__).with_name('search-terms.txt'))}
 exclude_patterns = ['_build']

@@ -1,0 +1,25 @@
+# Synthetic periodic chain. The two edges represent different images of A.
+schema = "cube-exciton-1"
+initial_site = "A"
+duration_s = 2.0e-8
+trajectories = 8192
+samples = 101
+max_events = 10000
+seed = 42
+
+[[sites]]
+id = "A"
+radiative_s_1 = 7.5e8
+nonradiative_s_1 = 2.5e8
+
+[[hops]]
+source = "A"
+target = "A"
+displacement_angstrom = [20, 0, 0]
+forster_radius_angstrom = 30
+
+[[hops]]
+source = "A"
+target = "A"
+displacement_angstrom = [-20, 0, 0]
+forster_radius_angstrom = 30

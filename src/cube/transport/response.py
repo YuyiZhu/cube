@@ -2,6 +2,24 @@
 import numpy as np
 
 
+def _stationary_factor(anchored):
+    """Reject an unresolved bottleneck even when local balance residuals are small."""
+    from scipy.sparse.linalg import splu
+
+    try:
+        factor = splu(anchored)
+    except RuntimeError as exc:
+        raise ValueError('ill-conditioned stationary system: factorization failed') from exc
+    # A = I - P_free for the chain killed on hitting the anchor. Thus
+    # A^-1 = sum_k P_free^k is nonnegative, so its infinity norm is the
+    # largest row sum. One solve suffices, with no dense inverse or SVD.
+    row_sums = factor.solve(np.ones(anchored.shape[0]))
+    condition = abs(anchored).sum(axis=1).max() * row_sums.max()
+    if np.any(row_sums <= 0) or not np.isfinite(condition) or condition > 1e14:
+        raise ValueError('ill-conditioned stationary system: cannot resolve rate network in double precision')
+    return factor
+
+
 def stationary_response(sites, edges, rows, kt, rank, *, diffusion=True):
     """Differentiate stationary drift with respect to field at fixed J and lambda.
 
@@ -10,7 +28,6 @@ def stationary_response(sites, edges, rows, kt, rank, *, diffusion=True):
     The tensor is z times the particle-drift derivative for charge z e, in cm²/(V s).
     """
     from scipy.sparse import coo_matrix, diags, eye
-    from scipy.sparse.linalg import splu
 
     source = np.array([e.source for e in edges], dtype=int)
     target = np.array([e.target for e in edges], dtype=int)
@@ -31,13 +48,20 @@ def stationary_response(sites, edges, rows, kt, rank, *, diffusion=True):
         laplacian = (eye(sites) - transition).tocsc()
         anchor = int(np.argmax(np.asarray(transition.sum(axis=0)).ravel()))
         free = np.arange(sites) != anchor
-        factor = splu(laplacian[free][:, free])
+        factor = _stationary_factor(laplacian[free][:, free])
         flux = np.ones(sites)
         flux[free] = factor.solve(-laplacian[anchor, free].toarray().ravel(), trans='T')
+        # A small absolute LU error can overwhelm a rarely visited site's flux.
+        # Refine the anchored system, testing balance at every site including the anchor.
+        residual = transition.T @ flux - flux
+        for _ in range(3):
+            if np.all(flux > 0) and np.all(np.abs(residual) <= 1e-8 * flux):
+                break
+            flux[free] += factor.solve(residual[free], trans='T')
+            residual = transition.T @ flux - flux
         if not np.isfinite(flux).all() or np.any(flux <= 0):
             raise ValueError('stationary solve lost positive weights; rate network is numerically ill-conditioned')
-        incoming = transition.T @ flux
-        if np.max(np.abs(incoming - flux) / flux) > 1e-8:
+        if not np.all(np.abs(residual) <= 1e-8 * flux):
             raise ValueError('stationary jump flux does not balance at every site')
         log_pi = np.log(flux) - np.log(escape)
         pi = np.exp(log_pi - log_pi.max())

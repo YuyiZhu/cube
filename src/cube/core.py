@@ -49,10 +49,13 @@ class Record:
 
 
 class Engine:
-    def __init__(self, model: Model, seed: int = 1, rng: RandomSource | None = None):
+    def __init__(self, model: Model, seed: int = 1, rng: RandomSource | None = None,
+                 *, compensated_clock: bool = False):
         self.model = model
         self.rng = rng if rng is not None else PortableRNG(seed)
         self.time = 0.0
+        self._remainder = 0.0 if compensated_clock else None
+        self.last_wait = 0.0  # Physical wait on the pre-event state, including a censored tail.
         self.steps = 0
         self.status = "ready"
 
@@ -72,6 +75,7 @@ class Engine:
     def step(self, until: float = math.inf) -> Record | None:
         if math.isnan(until) or until < self.time:
             raise ValueError("until must be >= current time")
+        self.last_wait = 0.0
         if self.time == until:
             self.status = "time_limit"
             return None
@@ -84,14 +88,28 @@ class Engine:
         if total == 0:
             self.status = "absorbed"
             if math.isfinite(until):
+                self.last_wait = max(0.0, (until - self.time) - (self._remainder or 0.0))
                 self.time = until
+                if self._remainder is not None:
+                    self._remainder = 0.0
             return None
         dt = -math.log(self._uniform()) / total
-        if dt > until - self.time:
+        # Compare the same rounded timestamp we will record. Subtracting the
+        # current time from until can move the boundary by one ulp.
+        # The material sampler matches the CUDA clock. An unresolved, positive
+        # wait may share its timestamp with another event, retaining the error
+        # for the next hop. The portable reference clock stays strictly increasing.
+        increment = dt if self._remainder is None else dt + self._remainder
+        next_time = self.time + increment
+        if next_time > until:
+            self.last_wait = max(0.0, (until - self.time) - (self._remainder or 0.0))
             self.time = until
+            if self._remainder is not None:
+                self._remainder = 0.0
             self.status = "time_limit"
             return None
-        if not math.isfinite(dt) or not math.isfinite(self.time + dt) or self.time + dt <= self.time:
+        if (not math.isfinite(next_time) or dt <= 0 or next_time < self.time
+                or (self._remainder is None and next_time == self.time)):
             raise ValueError("waiting time is outside floating-point range")
         threshold = self._uniform() * total
         cumulative = 0.0
@@ -103,7 +121,10 @@ class Engine:
             if threshold < cumulative:
                 break
         self.model.fire(chosen)
-        self.time += dt
+        self.last_wait = dt
+        if self._remainder is not None:
+            self._remainder = increment - (next_time - self.time)
+        self.time = next_time
         self.steps += 1
         self.status = "running"
         return self.snapshot(chosen)

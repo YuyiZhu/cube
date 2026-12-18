@@ -20,7 +20,10 @@ class Molecule:
 
 
 def _element_map(path):
-    from MDAnalysis.guesser.tables import SYMB2Z
+    try:
+        from MDAnalysis.guesser.tables import SYMB2Z
+    except ModuleNotFoundError:
+        from .separated_embedding import ELEMENTS as SYMB2Z
     elements = {}
     for raw in Path(path).read_text().splitlines():
         row = raw.partition('#')[0].split()
@@ -35,8 +38,9 @@ def _element_map(path):
     return elements
 
 
-def _topology(settings):
-    mapping = _element_map(settings['element-map'])
+def _topology(settings, mapping=None):
+    if mapping is None:
+        mapping = _element_map(settings['element-map'])
     atoms, masses, bonds, counts = {}, {}, {}, {}
     section = None
     with open(settings['lammps-data']) as data:
@@ -154,9 +158,9 @@ def _bond_vectors(delta, lattice):
 
 
 class LammpsTrajectory:
-    def __init__(self, settings):
+    def __init__(self, settings, *, type_labels=None):
         self.settings = settings
-        self.molecules, self.tree, self.ids, self.atoms, self.mol_ids, self.bonds = _topology(settings)
+        self.molecules, self.tree, self.ids, self.atoms, self.mol_ids, self.bonds = _topology(settings, type_labels)
         self.index = {atom: i for i, atom in enumerate(self.ids)}
         self.offsets = []
         self.stream = open(settings['lammps-dump'])

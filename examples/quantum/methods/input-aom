@@ -1,0 +1,8 @@
+$two-mol
+do = 1
+input = manifest.json
+output = ../../../build/transfer-demo/aom
+method-data-dir = pairs
+carriers = hole
+transfer-integrals-method = AOM
+$end
