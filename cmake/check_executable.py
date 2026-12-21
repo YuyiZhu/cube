@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 
 prefix = Path(sys.argv[1]).resolve()
 exe = prefix / "bin/cube"
@@ -20,6 +21,10 @@ with tempfile.TemporaryDirectory() as tmp:
     def run(*args):
         return subprocess.check_output(args, cwd=work, env=env, text=True)
 
+    metadata = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    expected = "Cube " + tomllib.loads(metadata.read_text())["project"]["version"]
+    if run(exe, "--version").strip() != expected:
+        raise RuntimeError(f"installed Cube version differs from {expected}")
     run(exe, "--help")
     run(prefix / "bin/cube-transfer", "--help")
     run(exe, prefix / "examples/parallel/input", "--plan")

@@ -81,7 +81,7 @@ $end
 | GROMACS | `tpr`、`gro`、`xtc`、`fragment-file` | TPR 提供键连、元素、质量和电荷；GRO 核对原子数、原子名顺序和残基分组顺序；选中帧的坐标、晶胞和时间来自 XTC。按 TPR 键连片段顺序从 1 分配分子编号。若 GRO 中一个残基对应一个完整片段且顺序和编号一致，两套编号就对应。 |
 | LAMMPS | `lammps-data`、`lammps-dump`、`lammps-units`、`element-map`、`fragment-file` | data 使用 `atom_style full`，给出 molecule-ID、atom-ID、类型、电荷、质量和键。保留原 molecule-ID，单个分子内按 atom-ID 递增确定局部顺序。`element-map` 每行形如 `1 H`。dump 是全体系文本 custom dump，含 `id type` 和一个完整的三维坐标组。 |
 
-每次选择一套来源。对 LAMMPS，支持 `real` 和 `metal`，以及三个方向均周期的正交盒或 restricted triclinic 盒。可读 `x y z`、`xs ys zs`、`xu yu zu`、`xsu ysu zsu`。如果 dump 缺少 `ITEM: TIME`，须提供 `lammps-timestep`，表示每个积分步的时间，在 `real` 下单位 fs，在 `metal` 下单位 ps。归档统一使用 ps。完整的 LAMMPS 控制文件见 [examples/lammps/input](https://github.com/Tiny-Cube/cube/blob/6b26a9801ad1c620163254463b7da77d971b84af/examples/lammps/input)。
+每次选择一套来源。对 LAMMPS，支持 `real` 和 `metal`，以及三个方向均周期的正交盒或 restricted triclinic 盒。可读 `x y z`、`xs ys zs`、`xu yu zu`、`xsu ysu zsu`。如果 dump 缺少 `ITEM: TIME`，须提供 `lammps-timestep`，表示每个积分步的时间，在 `real` 下单位 fs，在 `metal` 下单位 ps。归档统一使用 ps。完整的 LAMMPS 控制文件见 [examples/lammps/input](https://github.com/YuyiZhu/cube/blob/6b26a9801ad1c620163254463b7da77d971b84af/examples/lammps/input)。
 
 ### 由主模块调用，或只运行提取
 
@@ -281,14 +281,14 @@ with h5py.File("mol/anneal.wren.h5", "r") as h:
 
 | 源码位置 | 入口与职责 |
 |---|---|
-| [src/cube/workflow/cli.py](https://github.com/Tiny-Cube/cube/blob/feat/cube/src/cube/workflow/cli.py) | `main()` 接受 `input`、`--plan`、`--only`、`--resume`，调用控制解析与运行器。 |
-| [src/cube/workflow/control.py](https://github.com/Tiny-Cube/cube/blob/feat/cube/src/cube/workflow/control.py) / [calculations.py](https://github.com/Tiny-Cube/cube/blob/feat/cube/src/cube/workflow/calculations.py) | `load_input()` 解析段、检查文件并将字段转成数值或绝对路径。`route_sections()` 汇合主模块与独立子模块请求，`WorkflowInput.execution_plan()` 检查依赖和显式开关冲突。 |
-| [src/cube/workflow/runner.py](https://github.com/Tiny-Cube/cube/blob/feat/cube/src/cube/workflow/runner.py) | `run_workflow()` 发起提取并写报告。`_dataset_sources()` 将同一 HDF5 展开为带原始帧号的引用，供后续任务逐帧读取。 |
-| [src/cube/workflow/dimers.py](https://github.com/Tiny-Cube/cube/blob/feat/cube/src/cube/workflow/dimers.py) / [lammps.py](https://github.com/Tiny-Cube/cube/blob/feat/cube/src/cube/workflow/lammps.py) | `extract_dimers_monomers()` 计算输入哈希并按格式分派。`_trajectory()` 为两种 MD 来源提供共同读取接口；`LammpsTrajectory` 索引文本 dump 的帧位置。|
-| [src/cube/workflow/neighbors.py](https://github.com/Tiny-Cube/cube/blob/feat/cube/src/cube/workflow/neighbors.py) | `contact_images()`、`_mm_shells()`、`dimer_shell()` 分别处理周期接触、单体环境、dimer 环境合并，HDF5 和 XYZ 输出共用这些算法。 |
-| [src/cube/workflow/hdf_archive.py](https://github.com/Tiny-Cube/cube/blob/feat/cube/src/cube/workflow/hdf_archive.py) | `write_archive()` 逐帧处理。首个选中帧建立公共拓扑、坐标数组和两张邻居表；`_write_frame()` 写坐标与接触，`_write_rows()` 追加绝对偏移及 MM 成员。读端提供 `frame_summary()`、`monomer_xyz()`、`read_frame()`。 |
-| [src/cube/workflow/frame_geometry.py](https://github.com/Tiny-Cube/cube/blob/feat/cube/src/cube/workflow/frame_geometry.py) | `indexed_xyz()` 根据 `frameX.molY` 取单体；`load_frame()` 统一读取 HDF5 和旧清单；`pair_geometry()` 重建两分子几何。 |
-| [src/cube/workflow/embedding.py](https://github.com/Tiny-Cube/cube/blob/feat/cube/src/cube/workflow/embedding.py) / [scripts/export_qmmm_cluster.py](https://github.com/Tiny-Cube/cube/blob/6b26a9801ad1c620163254463b7da77d971b84af/scripts/export_qmmm_cluster.py) | 由原始轨迹和拓扑构造冻结环境，或导出外部程序可读的分区坐标、拓扑和可选力场文件。 |
-| [tests/test_hdf_archive.py](https://github.com/Tiny-Cube/cube/blob/6b26a9801ad1c620163254463b7da77d971b84af/tests/test_hdf_archive.py) / [tests/test_lammps_extraction.py](https://github.com/Tiny-Cube/cube/blob/6b26a9801ad1c620163254463b7da77d971b84af/tests/test_lammps_extraction.py) | 用三斜盒和不连续的分子编号核对周期镜像和距离，并覆盖空环境、多帧、归档复用与错误输入。 |
+| [src/cube/workflow/cli.py](https://github.com/YuyiZhu/cube/blob/v0.1/src/cube/workflow/cli.py) | `main()` 接受 `input`、`--plan`、`--only`、`--resume`，调用控制解析与运行器。 |
+| [src/cube/workflow/control.py](https://github.com/YuyiZhu/cube/blob/v0.1/src/cube/workflow/control.py) / [calculations.py](https://github.com/YuyiZhu/cube/blob/v0.1/src/cube/workflow/calculations.py) | `load_input()` 解析段、检查文件并将字段转成数值或绝对路径。`route_sections()` 汇合主模块与独立子模块请求，`WorkflowInput.execution_plan()` 检查依赖和显式开关冲突。 |
+| [src/cube/workflow/runner.py](https://github.com/YuyiZhu/cube/blob/v0.1/src/cube/workflow/runner.py) | `run_workflow()` 发起提取并写报告。`_dataset_sources()` 将同一 HDF5 展开为带原始帧号的引用，供后续任务逐帧读取。 |
+| [src/cube/workflow/dimers.py](https://github.com/YuyiZhu/cube/blob/v0.1/src/cube/workflow/dimers.py) / [lammps.py](https://github.com/YuyiZhu/cube/blob/v0.1/src/cube/workflow/lammps.py) | `extract_dimers_monomers()` 计算输入哈希并按格式分派。`_trajectory()` 为两种 MD 来源提供共同读取接口；`LammpsTrajectory` 索引文本 dump 的帧位置。|
+| [src/cube/workflow/neighbors.py](https://github.com/YuyiZhu/cube/blob/v0.1/src/cube/workflow/neighbors.py) | `contact_images()`、`_mm_shells()`、`dimer_shell()` 分别处理周期接触、单体环境、dimer 环境合并，HDF5 和 XYZ 输出共用这些算法。 |
+| [src/cube/workflow/hdf_archive.py](https://github.com/YuyiZhu/cube/blob/v0.1/src/cube/workflow/hdf_archive.py) | `write_archive()` 逐帧处理。首个选中帧建立公共拓扑、坐标数组和两张邻居表；`_write_frame()` 写坐标与接触，`_write_rows()` 追加绝对偏移及 MM 成员。读端提供 `frame_summary()`、`monomer_xyz()`、`read_frame()`。 |
+| [src/cube/workflow/frame_geometry.py](https://github.com/YuyiZhu/cube/blob/v0.1/src/cube/workflow/frame_geometry.py) | `indexed_xyz()` 根据 `frameX.molY` 取单体；`load_frame()` 统一读取 HDF5 和旧清单；`pair_geometry()` 重建两分子几何。 |
+| [src/cube/workflow/embedding.py](https://github.com/YuyiZhu/cube/blob/v0.1/src/cube/workflow/embedding.py) / [scripts/export_qmmm_cluster.py](https://github.com/YuyiZhu/cube/blob/6b26a9801ad1c620163254463b7da77d971b84af/scripts/export_qmmm_cluster.py) | 由原始轨迹和拓扑构造冻结环境，或导出外部程序可读的分区坐标、拓扑和可选力场文件。 |
+| [tests/test_hdf_archive.py](https://github.com/YuyiZhu/cube/blob/6b26a9801ad1c620163254463b7da77d971b84af/tests/test_hdf_archive.py) / [tests/test_lammps_extraction.py](https://github.com/YuyiZhu/cube/blob/6b26a9801ad1c620163254463b7da77d971b84af/tests/test_lammps_extraction.py) | 用三斜盒和不连续的分子编号核对周期镜像和距离，并覆盖空环境、多帧、归档复用与错误输入。 |
 
 **重复运行。** 首次运行逐帧写临时文件，计算并保存内容校验值，关闭完整归档后才发布到目标路径。目标已存在时，普通运行报错；`--resume` 或 API 的 `resume=True` 校验输入、选帧、格式与内容后复用完整产物。调整 core、阈值或选帧时，为新归档指定新的 `output`。中断后重新运行会从头构建尚未发布的归档。

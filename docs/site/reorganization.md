@@ -41,7 +41,7 @@ $$
 
 `on_a` 是在 A 势能面上将几何从 $R_A$ 变为 $R_B$ 的能量代价；`on_b` 是在 B 面上将几何从 $R_B$ 变为 $R_A$ 的代价。`sum` 是两项之和，也等于四点模型中吸收与发射的垂直能隙之差。等价分子之间的一次局域激子交换可以组合供体回到基态与受体进入激发态的两项形变代价。异种分子须分别取相应供体和受体的项。对完整反应的两条等曲率 Marcus 自由能面，则每条面上的形变能已经是该反应的 $\lambda$。[Marcus 的原始模型](https://doi.org/10.1063/1.1742723)
 
-仓库里的苯算例给出 $\lambda_{S_0}=0.140952$ eV 和 $\lambda_{S_1}=0.141546$ eV，采用 B3LYP/6-31G 和真空环境。复现用的分子坐标、控制文件及四个总能量均随验证记录保存。[苯的控制文件](https://github.com/Tiny-Cube/cube/blob/feat/wren/runs/wren_state_pairs_2026-11-23/benzene.input)
+仓库里的苯算例给出 $\lambda_{S_0}=0.140952$ eV 和 $\lambda_{S_1}=0.141546$ eV，采用 B3LYP/6-31G 和真空环境。复现用的分子坐标、控制文件及四个总能量均随验证记录保存。[苯的控制文件](https://github.com/YuyiZhu/cube/blob/v0.1/runs/wren_state_pairs_2026-11-23/benzene.input)
 
 ## 显式态定义与冻结 MM
 
@@ -101,7 +101,7 @@ output = results/imported
 $end
 ```
 
-示例数据列出 F₂ 的中性/阳离子、中性/阴离子两个态对。输入中的 `energy_kind` 为 `total`，单位统一为 `hartree` 或 `eV`。每对提供 `E_A_RA`、`E_B_RA`、`E_B_RB`、`E_A_RB`，顺序由键名指定。结果写入 `results/imported/reorganization.json`。可以记录四点各自的源文件。Cube 计算文件哈希以便复核，原程序的收敛、优化和态身份需要结合原始输出判断。[仓库示例](https://github.com/Tiny-Cube/cube/blob/feat/wren/examples/reorganization/external-points.json)
+示例数据列出 F₂ 的中性/阳离子、中性/阴离子两个态对。输入中的 `energy_kind` 为 `total`，单位统一为 `hartree` 或 `eV`。每对提供 `E_A_RA`、`E_B_RA`、`E_B_RB`、`E_A_RB`，顺序由键名指定。结果写入 `results/imported/reorganization.json`。可以记录四点各自的源文件。Cube 计算文件哈希以便复核，原程序的收敛、优化和态身份需要结合原始输出判断。[仓库示例](https://github.com/YuyiZhu/cube/blob/v0.1/examples/reorganization/external-points.json)
 
 ## 垂直梯度法
 

@@ -34,7 +34,7 @@ CPU 四线程、密度拟合 HF/STO-3G、Weigend 辅助基、Gaussian 标准差 
 元素积分为 C 340、H 72、N 40、O 80、S 72。各能量点的元素和相对总 DOS 最大绝对
 偏差为 $6.54\times10^{-13}$ 态/(eV·分子)。另从两份检查点读取波函数，以 SciPy
 矩阵平方根和 AO 标签独立重建 250 个网格点，每个元素曲线的最大绝对偏差为
-$9.42\times10^{-14}$ 态/(eV·分子)。[数值记录](https://github.com/Tiny-Cube/cube/blob/feat/wren/runs/wren_dos_projections_2026-11-23/md-element-pdos.json)
+$9.42\times10^{-14}$ 态/(eV·分子)。[数值记录](https://github.com/YuyiZhu/cube/blob/v0.1/runs/wren_dos_projections_2026-11-23/md-element-pdos.json)
 
 ![两帧的前线轨道态密度。实线为总 DOS，色块为碳、氢、氮、氧、硫的贡献。](_static/md-element-dos.png)
 
@@ -43,7 +43,7 @@ $9.42\times10^{-14}$ 态/(eV·分子)。[数值记录](https://github.com/Tiny-C
 
 ### 同一分子在 1.4 ns 内的构象取样
 
-从你的 GROMACS 轨迹 `anneal_a.xtc` 选择第 1860 至 2000 帧，每隔 20 帧取一次，对应 18.6–20.0 ns，间隔 200 ps。每个构型按 TPR 键连接重构 1 号完整分子（C₃₄H₃₆N₄O₈S₄），然后用真空 RHF/STO-3G 和 Weigend 密度拟合计算。6 帧为新增单点，另 2 帧的同方法检查点与独立计算核对过。8 帧的总 DOS 分别积分为每分子 604 个自旋态。[原始轨道能与复算脚本](https://github.com/Tiny-Cube/cube/tree/feat/wren/runs/wren_md_ensemble_2026-11-23)
+从你的 GROMACS 轨迹 `anneal_a.xtc` 选择第 1860 至 2000 帧，每隔 20 帧取一次，对应 18.6–20.0 ns，间隔 200 ps。每个构型按 TPR 键连接重构 1 号完整分子（C₃₄H₃₆N₄O₈S₄），然后用真空 RHF/STO-3G 和 Weigend 密度拟合计算。6 帧为新增单点，另 2 帧的同方法检查点与独立计算核对过。8 帧的总 DOS 分别积分为每分子 604 个自旋态。[原始轨道能与复算脚本](https://github.com/YuyiZhu/cube/tree/v0.1/runs/wren_md_ensemble_2026-11-23)
 
 | 轨道量 | 八帧均值 (eV) | 八帧总体标准差 (eV) | 取两帧为一块的均值标准误 (eV) |
 |---|---:|---:|---:|
@@ -57,7 +57,7 @@ $9.42\times10^{-14}$ 态/(eV·分子)。[数值记录](https://github.com/Tiny-C
 
 ### 100 分子整盒的 HOMO 与 LUMO 有效谱
 
-对于同一体系第 2000 帧，分别把 100 个 HOMO 或 100 个 LUMO 作为正交局域轨道，加入已有的 550 对带符号分子间耦合及其晶格镜像。在这次对照中，各通道独立设均匀零位点能，以量出单由耦合引起的谱展宽。用 4×4×4 k 网格得到 HOMO、LUMO 带宽 **150.684、242.533 meV**。每条谱对能量积分为每分子 2 个自旋态。三组 k 网格、轨道相位变换核验和可选的逐分子 SCF 位点能输入均可复算。[有效谱、输入表及复算命令](https://github.com/Tiny-Cube/cube/tree/feat/wren/runs/wren_effective_dos_2026-11-23)
+对于同一体系第 2000 帧，分别把 100 个 HOMO 或 100 个 LUMO 作为正交局域轨道，加入已有的 550 对带符号分子间耦合及其晶格镜像。在这次对照中，各通道独立设均匀零位点能，以量出单由耦合引起的谱展宽。用 4×4×4 k 网格得到 HOMO、LUMO 带宽 **150.684、242.533 meV**。每条谱对能量积分为每分子 2 个自旋态。三组 k 网格、轨道相位变换核验和可选的逐分子 SCF 位点能输入均可复算。[有效谱、输入表及复算命令](https://github.com/YuyiZhu/cube/tree/v0.1/runs/wren_effective_dos_2026-11-23)
 
 ![100 分子整盒上，分别使用归档的带符号耦合和耦合绝对值计算的两条前线模型谱。](_static/e006-frontier-bands.png)
 
@@ -68,7 +68,7 @@ $9.42\times10^{-14}$ 态/(eV·分子)。[数值记录](https://github.com/Tiny-C
 在同一台 RTX 5090 主机上，从相同的 86 原子 XYZ 分别启动四线程 CPU PySCF 和 GPU4PySCF，
 计算密度拟合 HF/STO-3G，使用 Weigend 辅助基。两端各自求解自洽场，再投影到五种元素，
 在同一 0.02 eV 网格上用 0.1 eV 的 Gaussian 展宽。表中时间包含 SCF、检查点、投影和输出，
-每个设置各运行一次。[逐项精度与计时记录](https://github.com/Tiny-Cube/cube/blob/feat/wren/runs/wren_kpm_2026-11-23/rtx5090-projections.json)
+每个设置各运行一次。[逐项精度与计时记录](https://github.com/YuyiZhu/cube/blob/v0.1/runs/wren_kpm_2026-11-23/rtx5090-projections.json)
 
 | SCF 阈值 (Hartree) | CPU | GPU | 加速比 | 302 个轨道中最大能量差 |
 |---|---:|---:|---:|---:|
@@ -85,7 +85,7 @@ PDOS 最大差为 $2.14\times10^{-14}$ 态/(eV·分子)。非正交双位点链�
 
 取 Fabbiani 等在 298 K、0.4 GPa 测得的萘晶胞，由论文列出的分数坐标和空间群重建两个完整 C₁₀H₈ 分子。两个设备均采用 PBE、GTH-PBE 赝势、GTH-SZV 基组、自动辅助基、2 级 Becke 网格和 0.10 eV Gaussian 宽度。SCF 能量阈值为 $10^{-8}$ Hartree。该算例给出一个实验晶体构型的 Kohn–Sham 谱。对于自己的 MD 帧，可以在相同控制文件中换入含晶格和分子原位置的提取清单。[实验结构](https://doi.org/10.1107/S0108768106026814)、[控制文件与输入方法](dos-guide.md)
 
-在同一台 Xeon Platinum 8380 工作站上，四线程 CPU 和单张 RTX 5090 顺序完成相同的 $2\times1\times1$ 计算。两者端到端单次用时分别为 **167.36 s 和 11.85 s**，比值为 **14.1**。总能差为 $3.13\times10^{-7}$ Hartree，逐 k 点全部轨道的最大绝对能量差为 **0.0423 meV**。在公共能量点线性插值后，C、H 投影曲线的最大绝对差分别为 0.00187、0.00102 态/(eV·晶胞)。硬件、PySCF 2.15.0、GPU4PySCF 1.9.1 和 CuPy 13.6.0 都与该计时相关。[两端数值记录](https://github.com/Tiny-Cube/cube/blob/feat/wren/runs/wren_periodic_2026-11-23/naphthalene-cpu-gpu.json)
+在同一台 Xeon Platinum 8380 工作站上，四线程 CPU 和单张 RTX 5090 顺序完成相同的 $2\times1\times1$ 计算。两者端到端单次用时分别为 **167.36 s 和 11.85 s**，比值为 **14.1**。总能差为 $3.13\times10^{-7}$ Hartree，逐 k 点全部轨道的最大绝对能量差为 **0.0423 meV**。在公共能量点线性插值后，C、H 投影曲线的最大绝对差分别为 0.00187、0.00102 态/(eV·晶胞)。硬件、PySCF 2.15.0、GPU4PySCF 1.9.1 和 CuPy 13.6.0 都与该计时相关。[两端数值记录](https://github.com/YuyiZhu/cube/blob/v0.1/runs/wren_periodic_2026-11-23/naphthalene-cpu-gpu.json)
 
 | RTX 5090 的 k 网格 | 采样带隙 (eV) | 最小直接间隙 (eV) | 相对上一网格的 DOS 总变差 | 用时 (s) |
 |---|---:|---:|---:|---:|
@@ -95,17 +95,17 @@ PDOS 最大差为 $2.14\times10^{-14}$ 态/(eV·分子)。非正交双位点链�
 | 3×3×3 | 3.38649 | 3.43462 | 0.03993 | 71.43 |
 | 4×4×4 | 3.36857 | 3.41889 | 0.01453 | 165.36 |
 
-五种网格的占据数均为每晶胞 96 个电子，DOS 积分均为 192 个自旋态。最后两次的总能变化只有 $1.77\times10^{-5}$ eV/晶胞，采样带隙仍变化 **17.9 meV**。在 4×4×4 网格上，价带顶出现在倒格分数坐标 (½,½,0)，导带底出现在 Γ。3×3×3 网格未包含前一个点。计算所需的 k 网格密度取决于关心的能量尺度，得到准粒子或光学间隙还需要对应的电子激发模型。[完整网格报告](https://github.com/Tiny-Cube/cube/blob/feat/wren/runs/wren_periodic_2026-11-23/naphthalene-mesh-study.json)、[64 点的总 DOS 与元素 PDOS](https://github.com/Tiny-Cube/cube/blob/feat/wren/runs/wren_periodic_2026-11-23/naphthalene-finest-dos.csv)
+五种网格的占据数均为每晶胞 96 个电子，DOS 积分均为 192 个自旋态。最后两次的总能变化只有 $1.77\times10^{-5}$ eV/晶胞，采样带隙仍变化 **17.9 meV**。在 4×4×4 网格上，价带顶出现在倒格分数坐标 (½,½,0)，导带底出现在 Γ。3×3×3 网格未包含前一个点。计算所需的 k 网格密度取决于关心的能量尺度，得到准粒子或光学间隙还需要对应的电子激发模型。[完整网格报告](https://github.com/YuyiZhu/cube/blob/v0.1/runs/wren_periodic_2026-11-23/naphthalene-mesh-study.json)、[64 点的总 DOS 与元素 PDOS](https://github.com/YuyiZhu/cube/blob/v0.1/runs/wren_periodic_2026-11-23/naphthalene-finest-dos.csv)
 
 ![萘晶胞价带与导带附近的态密度，以及网格加密时的带隙和直接间隙。](_static/naphthalene-periodic-dos.png)
 
-另用 H₂ 周期晶胞的三个 k 点验证 KRHF，包括分数波矢 (⅓,0,0)。CPU 与 GPU 的最大能级差为 0.0211 meV。固定在 GPU 上做 SCF 后，将 Löwdin 投影和展宽切换至 CPU，能级逐项相同，元素 PDOS 最大差为 $6.22\times10^{-15}$ 态/(eV·晶胞)。[HF 对照](https://github.com/Tiny-Cube/cube/blob/feat/wren/runs/wren_periodic_2026-11-23/h2-hf-cpu-gpu.json)、[混合设备对照](https://github.com/Tiny-Cube/cube/blob/feat/wren/runs/wren_periodic_2026-11-23/h2-hf-gpu-mixed.json)
+另用 H₂ 周期晶胞的三个 k 点验证 KRHF，包括分数波矢 (⅓,0,0)。CPU 与 GPU 的最大能级差为 0.0211 meV。固定在 GPU 上做 SCF 后，将 Löwdin 投影和展宽切换至 CPU，能级逐项相同，元素 PDOS 最大差为 $6.22\times10^{-15}$ 态/(eV·晶胞)。[HF 对照](https://github.com/YuyiZhu/cube/blob/v0.1/runs/wren_periodic_2026-11-23/h2-hf-cpu-gpu.json)、[混合设备对照](https://github.com/YuyiZhu/cube/blob/v0.1/runs/wren_periodic_2026-11-23/h2-hf-gpu-mixed.json)
 
 ## 周期 MD 八帧的共同能量参考与统计
 
-从上述萘晶胞出发，先用 GFN-FF 优化原子和晶格，体积从 337.65 变为 301.99 Å³，再在固定晶格上传播 0.20 ps。Berendsen 热浴目标为 298 K，此段动力学的平均动温为 327 K。选择 0.020–0.195 ps 之间的 8 个等间隔快照，每帧保留 36 个原子。归档提供实际计算所用的坐标和哈希。[可用的帧与控制文件](https://github.com/Tiny-Cube/cube/tree/feat/wren/examples/dos/naphthalene-md)、[GFN-FF](https://doi.org/10.1002/anie.202004239)、[Berendsen 热浴](https://doi.org/10.1063/1.448118)
+从上述萘晶胞出发，先用 GFN-FF 优化原子和晶格，体积从 337.65 变为 301.99 Å³，再在固定晶格上传播 0.20 ps。Berendsen 热浴目标为 298 K，此段动力学的平均动温为 327 K。选择 0.020–0.195 ps 之间的 8 个等间隔快照，每帧保留 36 个原子。归档提供实际计算所用的坐标和哈希。[可用的帧与控制文件](https://github.com/YuyiZhu/cube/tree/v0.1/examples/dos/naphthalene-md)、[GFN-FF](https://doi.org/10.1002/anie.202004239)、[Berendsen 热浴](https://doi.org/10.1063/1.448118)
 
-RTX 5090 用 **86.51 秒** 完成八帧的周期 PBE/GTH-SZV、2×1×1 k 网格、元素投影和 Gaussian 展宽。固定胞中自动计算的局域平均势为 −0.0119360 eV。每帧占据 96 个电子，平均 DOS 的积分为每晶胞 192 个自旋态。逐帧采样带隙从 3.368 到 3.620 eV。独立程序直接读原始能带，减去记录的势并求和重建平均 DOS，得到的最大逐点差为 $3.6\times10^{-15}$ 态/(eV·晶胞)。[独立复算脚本与结果](https://github.com/Tiny-Cube/cube/tree/feat/wren/runs/wren_periodic_md_2026-11-23)
+RTX 5090 用 **86.51 秒** 完成八帧的周期 PBE/GTH-SZV、2×1×1 k 网格、元素投影和 Gaussian 展宽。固定胞中自动计算的局域平均势为 −0.0119360 eV。每帧占据 96 个电子，平均 DOS 的积分为每晶胞 192 个自旋态。逐帧采样带隙从 3.368 到 3.620 eV。独立程序直接读原始能带，减去记录的势并求和重建平均 DOS，得到的最大逐点差为 $3.6\times10^{-15}$ 态/(eV·晶胞)。[独立复算脚本与结果](https://github.com/YuyiZhu/cube/tree/v0.1/runs/wren_periodic_md_2026-11-23)
 
 ![周期萘晶体八帧的平均 DOS、分块标准误和采样带隙变化。](_static/naphthalene-md-ensemble.png)
 
@@ -115,7 +115,7 @@ RTX 5090 用 **86.51 秒** 完成八帧的周期 PBE/GTH-SZV、2×1×1 k 网格�
 
 256 位点的无序周期层用稠密对角化求出全部能级。下表比较归一化累计态数，分别给出随机迹
 相对相同 Jackson 核精确谱的最大差，以及 Jackson 核精确谱相对离散谱的最大差。
-第二项只依赖矩数和缩放，适合区分采样波动与有限谱分辨率。[控制参数与完整结果](https://github.com/Tiny-Cube/cube/blob/feat/wren/runs/wren_kpm_2026-11-23/local-cpu.json)
+第二项只依赖矩数和缩放，适合区分采样波动与有限谱分辨率。[控制参数与完整结果](https://github.com/YuyiZhu/cube/blob/v0.1/runs/wren_kpm_2026-11-23/local-cpu.json)
 
 | 矩数 | 随机向量数 | 随机迹差 | 有限核宽差 |
 |---:|---:|---:|---:|
@@ -131,7 +131,7 @@ RTX 5090 用 **86.51 秒** 完成八帧的周期 PBE/GTH-SZV、2×1×1 k 网格�
 
 在同一台 RTX 5090 主机顺序运行三次 CPU 单线程与三次 GPU，使用相同输入、种子及
 512 个能量箱。下表为 Cube KPM 任务墙钟时间的中位数，包含读入、矩阵组装、递推和写出，
-计时起点为读取既有 Hamiltonian。[同机逐次计时与精度](https://github.com/Tiny-Cube/cube/blob/feat/wren/runs/wren_kpm_2026-11-23/rtx5090.json)
+计时起点为读取既有 Hamiltonian。[同机逐次计时与精度](https://github.com/YuyiZhu/cube/blob/v0.1/runs/wren_kpm_2026-11-23/rtx5090.json)
 
 | 模型与求迹方式 | CPU | GPU | CPU/GPU | 两端积分 |
 |---|---:|---:|---:|---:|
@@ -166,7 +166,7 @@ $2.93\times10^{-14}$ 态/eV。第二项用同一中性检查点构建 Löwdin AO
 
 在 `e_006_ether_12-17_0` 的单帧静态周期网络上，Python CPU 与 RTX 5090 用同一组种子完成 30,479,173 次载流子跳跃，2,048 条空穴和 2,048 条电子轨迹的事件数和每个采样时刻位移逐项相同。两端各运行一次，分别用时 160.63 和 1.42 秒，空穴和电子张量的相对 95% 区间范数分别为 0.159 和 0.160。[统计判据与复算方法](gpu-kmc.md)
 
-在孤立的面对面乙烯二聚体阳离子上，用两个双重态的 CPU SA-CASSCF(3,2)/STO-3G 能量、解析梯度和态间耦合推进 FSSH。在 A 上制备局域空穴，其初始净电荷为 +0.999908 e。经过 0.2903 fs，A 与 B 分别带 +0.986649 e 与 +0.013351 e。步长减半后，末态片段电荷差为 1.45×10⁻⁸ e，总能量最大漂移由 7.05×10⁻⁹ 降为 1.70×10⁻⁹ Hartree。两次均未抽中离散跃迁，电荷变化来自所跟踪波函数的相干演化。这组短轨迹验证有限分子的态间耦合与电荷观测量。[运行方法和量化依据](fragment-hopping.md)、[逐步对照](https://github.com/Tiny-Cube/cube/tree/feat/wren/runs/wren_doublet_fssh_2026-11-23)
+在孤立的面对面乙烯二聚体阳离子上，用两个双重态的 CPU SA-CASSCF(3,2)/STO-3G 能量、解析梯度和态间耦合推进 FSSH。在 A 上制备局域空穴，其初始净电荷为 +0.999908 e。经过 0.2903 fs，A 与 B 分别带 +0.986649 e 与 +0.013351 e。步长减半后，末态片段电荷差为 1.45×10⁻⁸ e，总能量最大漂移由 7.05×10⁻⁹ 降为 1.70×10⁻⁹ Hartree。两次均未抽中离散跃迁，电荷变化来自所跟踪波函数的相干演化。这组短轨迹验证有限分子的态间耦合与电荷观测量。[运行方法和量化依据](fragment-hopping.md)、[逐步对照](https://github.com/YuyiZhu/cube/tree/v0.1/runs/wren_doublet_fssh_2026-11-23)
 
 ## 材料预测的适用范围
 
@@ -197,8 +197,8 @@ CPU 48.62 s、GPU 3.92 s；单次观测约 12.4 倍。GPU 已由小分子测试�
 - 真实 frame 2000 的分子 1 以 6 Å 截取 86 个 QM 原子、1,892 个 MM 原子（22 个完整邻居镜像）。经三个文件导出、再读入后，原子顺序、坐标和点电荷逐项一致。两边的 QM–MM LJ 能均为 −0.1694510086 Hartree，非零 LJ 梯度逐项一致。
 - 三片段表面跳跃例子用 16 条轨迹、每条 200 步，出现 3 次接受跳跃。最大总能漂移约 $1.98\times10^{-10}$ Hartree。参数属于示例模型。
 
-复现实例与核验数据见[本轮验证记录](https://github.com/Tiny-Cube/cube/tree/feat/wren/runs/wren_state_pairs_2026-11-23)。
+复现实例与核验数据见[本轮验证记录](https://github.com/YuyiZhu/cube/tree/v0.1/runs/wren_state_pairs_2026-11-23)。
 
 ## 同一 MD 几何的垂直电离能与电子亲和能
 
-对 frame 2000 的 86 原子单体，在相同几何上用 B3LYP/STO-3G、Weigend 密度拟合、1 级积分网格计算三个电荷态。CPU 和 RTX 5090 都达到 SCF 阈值 1e-7 Hartree。CPU 的垂直 IP 为 3.948143 eV，EA 为 −0.974198 eV，两端差分别为 5.84e-6 eV 和 2.18e-6 eV。每个加/减电子通道积分为 1。首次尝试的 HF 阴离子在 100 步内未收敛，未纳入此对照。B3LYP 的单次墙钟时间分别为 546.50 s 和 43.60 s，两次任务在同一主机上有重叠。这个有限基组的单个真空快照用于设备一致性核验，材料能级还需环境、扩散基函数与采样收敛检查。[原始验证数据](https://github.com/Tiny-Cube/cube/blob/feat/wren/runs/wren_state_pairs_2026-11-23/gpu-dos.json)
+对 frame 2000 的 86 原子单体，在相同几何上用 B3LYP/STO-3G、Weigend 密度拟合、1 级积分网格计算三个电荷态。CPU 和 RTX 5090 都达到 SCF 阈值 1e-7 Hartree。CPU 的垂直 IP 为 3.948143 eV，EA 为 −0.974198 eV，两端差分别为 5.84e-6 eV 和 2.18e-6 eV。每个加/减电子通道积分为 1。首次尝试的 HF 阴离子在 100 步内未收敛，未纳入此对照。B3LYP 的单次墙钟时间分别为 546.50 s 和 43.60 s，两次任务在同一主机上有重叠。这个有限基组的单个真空快照用于设备一致性核验，材料能级还需环境、扩散基函数与采样收敛检查。[原始验证数据](https://github.com/YuyiZhu/cube/blob/v0.1/runs/wren_state_pairs_2026-11-23/gpu-dos.json)

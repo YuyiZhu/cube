@@ -3,10 +3,10 @@
 Linux x86_64 用户可以用 uv、C 编译器和 CMake 构建独立的 Cube 可执行程序。
 新集成工作区位于 `cube`，命令均在该仓库根目录运行。
 
-本手册随源代码版本构建。已有源码目录时可直接进入目录。远端的集成分支为 `feat/cube`，本地尚未发布的修改需使用对应的源码包。
+稳定版使用 `main`，开发版使用 `develop`。若需固定本次发布，将下面的 `--branch main` 改为 `--branch v0.1`。旧版单分支克隆的迁移命令见[安装与更新说明](https://github.com/YuyiZhu/cube/blob/main/examples/yy/README.md)。
 
 ```bash
-git clone --branch feat/cube https://github.com/YuyiZhu/cube.git cube
+git clone --branch main https://github.com/YuyiZhu/cube.git cube
 cd cube
 ```
 
@@ -18,6 +18,7 @@ cd cube
 bash scripts/install.sh --cuda12 --prefix "$HOME/opt/cube-0.1" --jobs 4
 source "$HOME/opt/cube-0.1/env.sh"
 file "$CUBE_PREFIX/bin/cube"
+cube --version
 cube --help
 ```
 

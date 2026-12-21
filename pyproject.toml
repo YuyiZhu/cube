@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "cube"
-version = "0.2.0"
+version = "0.1.0"
 description = "Molecular electronic structure, density of states, KMC and nonadiabatic dynamics"
 readme = "README.md"
 requires-python = ">=3.11"

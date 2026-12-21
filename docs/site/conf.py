@@ -3,7 +3,7 @@ from pathlib import Path
 import jieba  # Required: Sphinx otherwise silently omits Chinese search terms.
 author = 'Tiny-Cube'
 copyright = '2026, Tiny-Cube'
-release = '0.2.0'
+release = '0.1.0'
 extensions = ['myst_parser', 'sphinx.ext.mathjax']
 myst_enable_extensions = ['dollarmath', 'colon_fence']
 html_theme = 'furo'

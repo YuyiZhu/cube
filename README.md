@@ -8,14 +8,17 @@ Cube 使用 [GPU4PySCF](docs/site/installation.md) 加速电子结构计算，�
 
 ## 快速开始
 
+[Cube v0.1](https://github.com/YuyiZhu/cube/releases/tag/v0.1) 的程序版本号为 `0.1.0`。稳定版在 `main`，开发版在 `develop`。复现实验时可用 `git clone --branch v0.1 --single-branch https://github.com/YuyiZhu/cube.git cube` 固定源码版本。
+
 Linux x86_64 用户先准备 C 编译器和 [uv](https://docs.astral.sh/uv/getting-started/installation/)，在自己的账户下运行以下命令。CUDA 12 安装会下载所需的运行库，计算节点需要 NVIDIA 驱动。详见[安装、更新与 Slurm 示例](examples/yy/README.md)。
 
 ```bash
-git clone --branch feat/cube --single-branch https://github.com/YuyiZhu/cube.git cube
+git clone --branch main --single-branch https://github.com/YuyiZhu/cube.git cube
 cd cube
 bash scripts/install.sh --cuda12 --prefix "$HOME/opt/cube-0.1"
 source "$HOME/opt/cube-0.1/env.sh"
 file "$CUBE_PREFIX/bin/cube"
+cube --version
 cube --help
 ```
 
@@ -26,7 +29,7 @@ cube --help
 开发者也可在仓库内单独创建 CPU 环境。
 
 ```bash
-git clone --branch feat/cube https://github.com/YuyiZhu/cube.git cube
+git clone --branch develop https://github.com/YuyiZhu/cube.git cube
 cd cube
 uv sync --locked --extra dos --extra dynamics --extra workflow --extra transport
 cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$PWD/.venv/bin/python"

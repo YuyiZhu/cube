@@ -4,11 +4,13 @@ import json
 import sys
 
 from .control import load_input
+from cube import __version__
 from .calculations import EXCITON_TRANSPORT, EXTRACTION_ALIASES, section_names
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--version', action='version', version=f'Cube {__version__}')
     parser.add_argument('input', nargs='?', default='input', help='section control file; default: input')
     parser.add_argument('--plan', action='store_true', help='inspect routing, including incomplete calculations')
     parser.add_argument('--check', action='store_true',

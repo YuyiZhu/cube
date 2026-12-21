@@ -11,14 +11,23 @@ export PATH="$HOME/.local/bin:$PATH"
 uv --version
 ```
 
-首次拉取时指定集成分支。
+首次拉取时使用稳定分支 `main`。若要复现固定版本，可将下面的 `--branch main` 改为 `--branch v0.1`。
 
 ```bash
-git clone --single-branch --branch feat/cube https://github.com/YuyiZhu/cube.git cube
+git clone --single-branch --branch main https://github.com/YuyiZhu/cube.git cube
 cd cube
 ```
 
-已有克隆时，在仓库根目录执行 `git switch feat/cube` 和 `git pull --ff-only origin feat/cube`。请先保存自己的修改。更新前确认没有作业正在使用目标安装。
+已有克隆时，先在仓库根目录用 `git status --short` 检查并保存自己的修改。确认没有作业正在使用目标安装。若当初用 `--single-branch --branch feat/cube` 克隆，先执行一次 `git remote set-branches origin main`，让这个克隆改为跟踪稳定分支。普通多分支克隆跳过这一步。
+
+```bash
+git fetch origin --tags
+git checkout main
+git pull --ff-only origin main
+git log -1 --oneline
+```
+
+查看本次发布可用 `git show --no-patch v0.1`。如果希望始终编译该版本，执行 `git checkout --detach v0.1` 后再安装。需要跟踪后续发布时切回 `main`。
 
 ## 构建与安装
 
@@ -26,6 +35,7 @@ cd cube
 bash scripts/install.sh --cuda12 --prefix "$HOME/opt/cube-0.1" --jobs 4
 source "$HOME/opt/cube-0.1/env.sh"
 command -v cube
+cube --version
 cube --help
 file "$CUBE_PREFIX/bin/cube"
 ldd "$CUBE_PREFIX/bin/cube"
@@ -72,7 +82,7 @@ srun -p gpu --gres=gpu:1 -n1 -c2 --time=00:10:00 cube-check-gpu
 
 更新源码后，在相同安装目录重新运行上面的安装脚本。完整缓存过所需的 uv 包、构建依赖和 Python 后，可用 `UV_OFFLINE=1 bash scripts/install.sh --cuda12` 离线重装。首次安装仍需能访问 Python 下载源和包索引，或事先备好当前用户的 uv 缓存。
 
-如果服务器仅无法访问 GitHub，可在联网电脑的最新克隆目录执行 `git bundle create ../cube.bundle refs/heads/feat/cube`，上传离线包。在服务器首次拉取执行 `git clone --branch feat/cube --single-branch ./cube.bundle cube`。后续更新时上传新的包，在源码目录执行 `git fetch ../cube.bundle refs/heads/feat/cube` 和 `git merge --ff-only FETCH_HEAD`。Git 包只含源码与历史。
+如果服务器仅无法访问 GitHub，可在联网电脑的最新克隆目录执行 `git bundle create ../cube.bundle refs/heads/main`，上传离线包。在服务器首次拉取执行 `git clone --branch main --single-branch ./cube.bundle cube`。后续更新时上传新的包，在源码目录执行 `git fetch ../cube.bundle refs/heads/main` 和 `git merge --ff-only FETCH_HEAD`。Git 包只含源码与历史。
 
 ## 提交第一个双卡任务
 

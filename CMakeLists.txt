@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Cube VERSION 0.2.0 DESCRIPTION "Electronic structure and kinetic Monte Carlo" LANGUAGES NONE)
+project(Cube VERSION 0.1.0 DESCRIPTION "Electronic structure and kinetic Monte Carlo" LANGUAGES NONE)
 # Accept cache flags from existing build scripts when no Cube spelling was supplied.
 foreach(component IN ITEMS CPP FORTRAN RUST PYTHON DOCS)
   if(DEFINED WREN_BUILD_${component} AND NOT DEFINED CUBE_BUILD_${component})

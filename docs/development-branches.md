@@ -1,23 +1,28 @@
-# 三类计算的并行开发
+# Cube 分支协作
 
-当前集成代码位于 `feat/cube`，见[各入口的实现](site/implementation.md)。下表记录最初的并行分支布局。分支独立演进，具体功能以当前检出的代码和测试为准。
+从 `main` 安装稳定版，按标签复现实验。日常开发以 `develop` 为基础，功能分支完成后向 `develop` 提交合并请求。通过集成测试后将 `develop` 合入 `main`，在发布提交上打版本标签。第一次发布的标签是 `v0.1`。
 
-| 分支 | 用途 | 独立工作目录 |
-|---|---|---|
-| `feat/calculation-entries` | 入口解析、模块归属与复用、统一报告、注册协议 | `cube` |
-| `feat/charge-carrier` | 载流子速率、KMC、迁移率与收敛报告 | `cube-charge-carrier` |
-| `feat/exciton` | 激发态参数、能量转移与激子扩散 | `cube-exciton` |
-| `feat/surface-hopping` | 多态能量/梯度、非绝热耦合与动力学 | `cube-surface-hopping` |
+| 功能分支 | 主要范围 |
+|---|---|
+| `feat/charge-carrier` | 载流子跃迁速率、迁移率与收敛报告 |
+| `feat/exciton` | 激发态参数、能量转移与激子扩散 |
+| `feat/surface-hopping` | FSSH、FOB-SH 和非绝热动力学 |
+| `feat/quantum` | 电子结构、转移积分、重组能及 QM/MM |
+| `feat/kmc` | 通用 KMC 内核和四语言一致性 |
+| `feat/geometry` | MD 帧读取、周期邻居、单体、二聚体与片段提取 |
+| `feat/gpu` | GPU 加速、任务调度和资源管理 |
+| `feat/polymer` | 聚合物回映射、共轭段识别和输运建模 |
 
-分支对应的 input 默认只开启本分支入口。建立独立 Git worktree 后，各目录拥有自己的工作文件和分支，可同时编辑与提交；每个目录执行 `uv sync --locked --extra workflow` 建立自己的环境，不共用指向其他工作树的可编辑安装。三个分支目前是公共框架及入口配置，不代表三种最终求解均已完成。
+这些分支共享完整的[控制文件模板](../input)。选择计算类型时，在自己的算例目录修改 `input` 开关即可。每个工作树分别运行 `uv sync --locked --extra workflow`，按需要增加其他依赖。具体实现见[各入口说明](site/implementation.md)。
 
 ```bash
-git worktree list
-# 其他克隆可以自行创建独立工作目录，例如：
-git worktree add ../cube-exciton feat/exciton
+git clone --branch develop https://github.com/YuyiZhu/cube.git cube
+cd cube
+git switch --track origin/feat/exciton
+git merge --ff-only origin/develop
 ```
 
-公共 API 的修复先提交到 `feat/calculation-entries`，各计算分支再合并公共分支；计算专用提交留在自己的分支，验证后再集成。数据、虚拟环境和量化输出不提交。并行编辑不同工作树不会覆盖文件，但涉及公共接口时仍应协调和回归测试。
+上例用于首次建立本地分支。已有本地提交时先用 `git fetch origin` 和 `git status` 检查分支状态，若无法快进，请合并并测试双方改动。跨模块公共接口改动在 `develop` 集成后，再同步到各功能分支。工作数据、虚拟环境和量化输出留在本地。
 
 ## 注册新计算类型
 

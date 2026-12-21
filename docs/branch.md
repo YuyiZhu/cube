@@ -1,5 +1,5 @@
-# Cube 集成开发分支
+# Cube 分支与版本
 
-`feat/cube` 整合 `feat/charge-carrier` 和 `feat/surface-hopping`，原分支保留。
-已合并静态单载流子 Marcus KMC 与模型 FSSH。新的 DOS 与网页文档在此工作区实现。
-尚未验证的能力不计为完成；参见网页文档中的功能矩阵和验收记录。
+`main` 保存稳定版本，`develop` 集成各模块的开发成果。首次发布 [v0.1](https://github.com/YuyiZhu/cube/releases/tag/v0.1) 以原 `feat/cube` 的 `e1b1e39` 为基础，程序版本号为 `0.1.0`。
+
+请根据用途查阅[分支协作说明](development-branches.md)、[安装和更新步骤](../examples/yy/README.md)与[验证记录](site/validation.md)。

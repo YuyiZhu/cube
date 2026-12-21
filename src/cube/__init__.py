@@ -1,3 +1,5 @@
+__version__ = "0.1.0"
+
 from .core import Engine, Model, PortableRNG, RandomSource, Record
 from .models import Edge, Graph, Reaction, ReactionNetwork
 from .rates import arrhenius, marcus, miller_abrahams
