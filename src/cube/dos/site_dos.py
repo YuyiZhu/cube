@@ -198,7 +198,9 @@ def run_site_dos(settings, *, resume):
         request = dict(
             settings=settings,
             source_sha256={str(p): file_hash(p) for p in paths},
-            implementation_sha256={m: file_hash(Path(__file__).with_name(m)) for m in modules},
+            implementation_sha256={m: file_hash(Path(__file__).with_name(
+                Path(m).with_suffix(Path(__file__).suffix).name if m.endswith(".py") else m
+            )) for m in modules},
         )
         key = fingerprint(request)
         out.mkdir(parents=True, exist_ok=True)

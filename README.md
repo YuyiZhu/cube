@@ -8,9 +8,22 @@ Cube 使用 [GPU4PySCF](docs/site/installation.md) 加速电子结构计算，�
 
 ## 快速开始
 
-在 yy 的 CUDA 12.8 服务器上，请按 [从 Git 拉取到离线编译安装](examples/yy/README.md) 操作。安装脚本使用该账户已有的 Python 3.11 和离线工具包。
+Linux x86_64 用户先准备 C 编译器和 [uv](https://docs.astral.sh/uv/getting-started/installation/)，在自己的账户下运行以下命令。CUDA 12 安装会下载所需的运行库，计算节点需要 NVIDIA 驱动。详见[安装、更新与 Slurm 示例](examples/yy/README.md)。
 
-Cube 集成分支为 `feat/cube`。首次使用可执行：
+```bash
+git clone --branch feat/cube --single-branch https://github.com/YuyiZhu/cube.git cube
+cd cube
+bash scripts/install.sh --cuda12 --prefix "$HOME/opt/cube-0.1"
+source "$HOME/opt/cube-0.1/env.sh"
+file "$CUBE_PREFIX/bin/cube"
+cube --help
+```
+
+`bin/cube` 是由 CMake 编译的 ELF 程序，直接运行 `cube input`。随附的 `libexec/cube` 提供私有运行库。迁移时请复制整个安装目录。
+
+使用 `--cpu` 可省去 GPU 依赖。安装脚本自动检测 C++、Fortran、Rust 工具链，要求编译全部原生程序时加 `--all-native`。获得 GPU 资源后运行 `cube-check-gpu` 验证 cuTENSOR 和 GPU4PySCF。
+
+开发者也可在仓库内单独创建 CPU 环境。
 
 ```bash
 git clone --branch feat/cube https://github.com/YuyiZhu/cube.git cube
@@ -76,7 +89,7 @@ uv run --no-sync cube-xyz frame2000.mol8 --root ./mol/step20/geometry.h5 -o mol8
 uv run --no-sync xyz2gjf mol8.xyz mol8.gjf
 ```
 
-[控制文件与所有字段说明](docs/cube-input.md)。实际 anneal_a 最后一帧已提取 100 个完整分子和 550 个 dimer，并与参考脚本逐项一致。`--resume` 复用选定且已实现阶段的一致成功结果；GPU 引擎需要安装 `quantum-cuda13` 可选依赖。
+[控制文件与所有字段说明](docs/cube-input.md)。实际 anneal_a 最后一帧已提取 100 个完整分子和 550 个 dimer，并与参考脚本逐项一致。`--resume` 复用选定且已实现阶段的一致成功结果。GPU 量化可选择 CUDA 12 或 CUDA 13 环境。
 
 `$charge-carrier`、`$exciton`、`$surface-hopping` 和 `$density-of-states` 分别组织计算。子模块 `do=1` 独立请求运行，`do=0` 禁用，省略时由主模块调度。同一子模块只执行一次。`--plan` 检查路由，`--check` 进一步核验执行条件和已有参数网络。详见[入口路由](docs/cube-input.md#顶层计算入口与模块路由)与[分支开发说明](docs/development-branches.md)。
 
@@ -119,11 +132,10 @@ uv run --locked --extra quantum python scripts/calculate_transfer.py examples/qu
 
 第二阶段只读取已有结果，不重新运行 SCF。两阶段可分别选择 CPU/GPU，控制文件指定三份 checkpoint、计算方法、载流子和输出路径。标准 `.log` 通常没有完整轨道矩阵，不能替代 `.chk`。
 
-原有 XYZ 直接计算命令仍可使用：
+加载安装目录的 `env.sh` 后，在已分配 GPU 的节点上可直接计算 XYZ 文件。
 
 ```bash
-uv sync --locked --extra quantum-cuda13
-uv run --locked --extra quantum-cuda13 cube-transfer \
+cube-transfer \
   --fragment-a examples/quantum/ethylene_a.xyz \
   --fragment-b examples/quantum/ethylene_b.xyz \
   --backend gpu --basis def2-svp --xc b3lyp \

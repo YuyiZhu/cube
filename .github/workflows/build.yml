@@ -20,3 +20,8 @@ jobs:
       - run: |
           cmake --install build/cmake --prefix "$RUNNER_TEMP/cube"
           "$RUNNER_TEMP/cube/bin/cube" --help
+      - name: Verify independent ELF installation
+        run: |
+          bash scripts/install.sh --cpu --skip-native-kmc --prefix "$RUNNER_TEMP/cube-elf"
+          mv "$RUNNER_TEMP/cube-elf" "$RUNNER_TEMP/cube-relocated"
+          python3 -I cmake/check_executable.py "$RUNNER_TEMP/cube-relocated"

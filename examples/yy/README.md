@@ -1,76 +1,87 @@
-# yy 上的 Cube 安装与资源分配
+# Linux 用户安装与 Slurm 资源分配
 
-## 从 Git 获取源代码
+## 从 GitHub 获取源码
 
-以下步骤适用于 yy 账户和 CUDA 12.8 服务器。集成分支为 `feat/cube`。登录后先检查离线工具包与初装所需的 Python 3.11。这两项已在 yy 上准备好，不包含在 Git 仓库中。
+适用于 Linux x86_64 和 Bash。安装目录默认为 `$HOME/opt/cube-0.1`，需要写入权限。准备 Git、C 编译器（例如 GCC）与 [uv](https://docs.astral.sh/uv/getting-started/installation/)，建议使用 uv 0.13.10。已有 uv 时可以跳过下面的安装命令。
 
 ```bash
-ls ~/opt/cube-build-kit/{tools,rust,wheels}
-ls ~/opt/cube/python/bin/python3.11
-mkdir -p ~/codex
-cd ~/codex
+curl -LsSf https://astral.sh/uv/install.sh -o uv-install.sh
+sh uv-install.sh
+export PATH="$HOME/.local/bin:$PATH"
+uv --version
 ```
 
-首次安装时选择一种获取方式。服务器能连接 GitHub 时，执行以下命令。
+首次拉取时指定集成分支。
 
 ```bash
-git clone --branch feat/cube --single-branch https://github.com/YuyiZhu/cube.git cube
-```
-
-如果服务器不能连接 GitHub，在能联网的电脑上运行以下命令。已有检出 `feat/cube` 的仓库时，可直接进入仓库并用 `git pull --ff-only origin feat/cube` 更新，跳过前两行。将下方的 `gpu-sui` 换成自己的 SSH 别名。更新时也可以重新生成并上传。
-
-```bash
-git clone --branch feat/cube --single-branch https://github.com/YuyiZhu/cube.git cube
+git clone --single-branch --branch feat/cube https://github.com/YuyiZhu/cube.git cube
 cd cube
-git bundle create ../cube.bundle refs/heads/feat/cube
-scp ../cube.bundle gpu-sui:~/codex/cube.bundle
 ```
 
-离线包传到 yy 后，在 yy 上执行以下命令，仅首次需要克隆。
+已有克隆时，在仓库根目录执行 `git switch feat/cube` 和 `git pull --ff-only origin feat/cube`。请先保存自己的修改。更新前确认没有作业正在使用目标安装。
+
+## 构建与安装
 
 ```bash
-cd ~/codex
-git clone --branch feat/cube --single-branch ./cube.bundle cube
-git -C cube remote set-url origin https://github.com/YuyiZhu/cube.git
-```
-
-## CMake 编译与安装
-
-源码目录可以自行指定。脚本在源码树的 `build/yy` 中构建，安装目录默认为 `~/opt/cube-0.1`，目录名沿用已有约定。实际版本见 `pyproject.toml`。重装前请用 `squeue -u "$USER"` 确认没有作业正在使用目标版本。
-
-```bash
-cd ~/codex/cube
-git branch --show-current
-git log -1 --oneline
-CUBE_PREFIX="$HOME/opt/cube-0.1" CUBE_BUILD_JOBS=4 bash scripts/install-yy.sh
-source ~/opt/cube-0.1/env.sh
+bash scripts/install.sh --cuda12 --prefix "$HOME/opt/cube-0.1" --jobs 4
+source "$HOME/opt/cube-0.1/env.sh"
 command -v cube
 cube --help
-cube-python -I -m pip check
-cube-python -I -c 'from importlib.metadata import version; print({k:version(k) for k in ("gpu4pyscf-cuda12x","cupy-cuda12x","cutensor-cu12")})'
+file "$CUBE_PREFIX/bin/cube"
+ldd "$CUBE_PREFIX/bin/cube"
 ```
 
-脚本首次安装时复制 `~/opt/cube/python` 和已有的 GROMACS。保留这个基础目录。离线工具包 `~/opt/cube-build-kit` 提供 uv、CMake、Rust、绘图依赖以及固定版本的 wheel。脚本用 uv 安装 CuPy 13.4.1、cuTENSOR 2.2.0、NumPy 2.2.6 与 cloudpickle，随后 CMake 配置 Release、编译 C++、Fortran、Rust，并调用 uv 打包 Python。通过原生程序、wheel 和四语言一致性测试后执行安装。完整 Python 测试另行运行。
+安装脚本只使用当前账户。原命令 `bash scripts/install-yy.sh` 转到同一套流程。首次安装需能下载 Python 和 PyPI 包。uv 按 `uv.lock` 在源码树的 `build/install-cuda12/venv` 下准备构建工具和依赖。CMake 使用 Ninja 和 C 编译器，把通过 Cython 转换的命令入口和工作流调度代码链接到 `bin/cube`。编译时无需可见 GPU。
 
-yy 的 Bash 已设置默认命令路径。在新的 shell 或 Slurm 脚本中可再次执行 `source ~/opt/cube-0.1/env.sh`。安装后可在任意计算目录运行 `cube input`。使用独立目录试装时更改 `CUBE_PREFIX` 并加载对应的 env.sh。更换离线工具包时用 `CUBE_TOOLS` 指向包含 tools、rust、wheels 的目录。
+`file` 的输出应含 `ELF 64-bit`。运行时直接执行 `cube input`，不用激活虚拟环境。安装目录包含以下内容。
 
-## 后续更新
+- `bin/cube` 是 Linux 可执行文件，`cube-kmc` 等子命令通过链接指向同一个程序。
+- `libexec/cube` 提供私有 CPython 3.11、编译后的辅助模块、科学计算库和所选的 CUDA 运行库。动态库按程序的相对路径查找，`ldd` 可检查 libpython 的实际位置。
+- `input` 是完整模板，`examples` 是小型算例，`env.sh` 配置 PATH 和 GPU 缓存。
 
-在 yy 进入 `~/codex/cube`，联网时执行 `git pull --ff-only origin feat/cube`。离线时重新上传 bundle，执行下方两条命令。两种方式更新后都要重新执行上面的安装脚本。
+安装后不需要保留源码、构建目录、uv 或系统 Python 才能运行。迁移到兼容的 Linux 环境时请复制整个安装目录，单独复制 `bin/cube` 会缺少运行库。运行时仍需兼容的系统库。源码仓库的 uv 开发环境和 wheel 构建保留给开发者。
+
+| 参数 | 行为 |
+|---|---|
+| `--cuda12` | 默认。下载 CUDA 12.8 运行库、CuPy 13.4.1、cuTENSOR 2.2.0 和 GPU4PySCF 1.9.1。请为构建、缓存和安装预留至少 15 GB 空间，计算节点须有兼容驱动 |
+| `--cpu` | 省去 GPU 依赖。请为 CPU 和 CUDA 使用不同安装目录 |
+| `--all-native` | 要求 C++17、Fortran 2008 和 Rust/Cargo（支持锁文件 v4）工具链齐全，缺一即报错 |
+| `--skip-native-kmc` | 编译主程序，保留量化与所选 GPU 功能，跳过 C++、Fortran 和 Rust 的 KMC 程序 |
+| `--prefix DIR` | 优先于环境变量 `CUBE_PREFIX`。使用无空格的独立目录。旧版安装或其他软件目录请保留并另选新目录 |
+| `--jobs N` | CMake 并行编译数，默认 4，也可以设置 `CUBE_BUILD_JOBS` |
+
+构建主程序需要 C 编译器，可用 `CC` 指定。此外，默认检测 `c++`、`gfortran`、`cargo` 和 `rustc`。若集群提供编译器模块，可先加载模块，或设置 `CXX`、`FC`。脚本开头会列出启用的语言。原生工具链齐全时，安装阶段运行 7 项 CTest，包括四语言一致性测试。安装后自动验证 ELF 入口、CPU 单点计算和断点续算。完整 Python 测试另行运行。需要从 TPR 读取 LJ 系数时还要在作业环境加载 GROMACS，确保 `gmx` 在 PATH 中，或在 input 中指定 `gmx-executable`。
+
+在新终端及 Slurm 脚本中加载同一个 `env.sh`，它会设置命令路径和 GPU 缓存。若希望每次登录 Bash 自动生效，可把下行加到 `~/.bashrc`，自定义安装时改成对应目录。
 
 ```bash
-git fetch "$HOME/codex/cube.bundle" refs/heads/feat/cube
-git merge --ff-only FETCH_HEAD
+source "$HOME/opt/cube-0.1/env.sh"
 ```
+
+### GPU 核验
+
+仅在获分配的 GPU 上执行。以下命令会实际运行张量收缩和 H₂ 的 B3LYP 单点。按集群规则修改分区和 GPU 类型。单机有可用 GPU 时直接运行 `cube-check-gpu`。
+
+```bash
+srun -p gpu --gres=gpu:1 -n1 -c2 --time=00:10:00 cube-check-gpu
+```
+
+输出应包含 GPU 名称、cuTENSOR 检查结果和收敛能量。首次 CUDA 即时编译可能较慢。加载环境后直接执行 `cube input`，无需 `uv run`。
+
+### 更新和有限网络环境
+
+更新源码后，在相同安装目录重新运行上面的安装脚本。完整缓存过所需的 uv 包、构建依赖和 Python 后，可用 `UV_OFFLINE=1 bash scripts/install.sh --cuda12` 离线重装。首次安装仍需能访问 Python 下载源和包索引，或事先备好当前用户的 uv 缓存。
+
+如果服务器仅无法访问 GitHub，可在联网电脑的最新克隆目录执行 `git bundle create ../cube.bundle refs/heads/feat/cube`，上传离线包。在服务器首次拉取执行 `git clone --branch feat/cube --single-branch ./cube.bundle cube`。后续更新时上传新的包，在源码目录执行 `git fetch ../cube.bundle refs/heads/feat/cube` 和 `git merge --ff-only FETCH_HEAD`。Git 包只含源码与历史。
 
 ## 提交第一个双卡任务
 
-从空目录开始。完整模板在 `~/opt/cube-0.1/input`，以下小样只开启独立单体模块，用四个不同键长的 H₂ 检查双卡量化。
+从空目录开始。完整模板在 `$CUBE_PREFIX/input`，以下小样只开启独立单体模块，用四个不同键长的 H₂ 检查双卡量化。
 
 ```bash
-work=$(mktemp -d "$HOME/codex/my-cube.XXXXXXXX")
+work=$(mktemp -d "$HOME/my-cube.XXXXXXXX")
 cd "$work"
-cp ~/opt/cube-0.1/examples/yy/* .
+cp "$CUBE_PREFIX"/examples/yy/* .
 cube input --plan
 cube input --check
 sbatch run.sbatch
@@ -103,12 +114,12 @@ Slurm 负责申请资源，`$device_source` 在分配的资源内限制 Cube。�
 
 ## 并发计算单体、二聚体与重组能
 
-在 yy 上可以直接复制乙烯二聚体示例。它执行真空 B3LYP/6-31G(d) 单点、DIPRO 空穴耦合和第一个单体的四点法。真实体系需要替换几何和参数，删除 `molecules = 1` 后会计算所有选中分子。
+可以直接复制乙烯二聚体示例。它执行真空 B3LYP/6-31G(d) 单点、DIPRO 空穴耦合和第一个单体的四点法。真实体系需要替换几何和参数，删除 `molecules = 1` 后会计算所有选中分子。
 
 ```bash
-work=$(mktemp -d "$HOME/codex/parallel.XXXXXXXX")
+work=$(mktemp -d "$HOME/parallel.XXXXXXXX")
 cd "$work"
-cp ~/opt/cube-0.1/examples/parallel/* .
+cp "$CUBE_PREFIX"/examples/parallel/* .
 cube input --plan
 sbatch run.sbatch
 ```

@@ -210,7 +210,9 @@ def load_control(filename, output=None, *, backend=None, gpu_count=None, batch_s
         implementation.append('models.py')
         if kind == 'fragment-sites':
             implementation.extend(['fragment_sites.py', 'ensemble.py'])
-    provenance['implementation_sha256'] = {name: sha256(Path(__file__).parent/name) for name in implementation}
+    origin = Path(__file__)
+    provenance['implementation_sha256'] = {
+        name: sha256((origin.parent / name).with_suffix(origin.suffix)) for name in implementation}
     provenance['versions'] = {}
     for package in packages:
         try:

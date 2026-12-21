@@ -1,6 +1,6 @@
 # 安装与命令
 
-需要 Python 3.11 或更新版本，使用 uv 管理 Python 包和可选依赖。
+Linux x86_64 用户可以用 uv、C 编译器和 CMake 构建独立的 Cube 可执行程序。
 新集成工作区位于 `cube`，命令均在该仓库根目录运行。
 
 本手册随源代码版本构建。已有源码目录时可直接进入目录。远端的集成分支为 `feat/cube`，本地尚未发布的修改需使用对应的源码包。
@@ -9,6 +9,27 @@
 git clone --branch feat/cube https://github.com/YuyiZhu/cube.git cube
 cd cube
 ```
+
+## 编译可执行程序
+
+准备 Git、C 编译器和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。在源码根目录执行以下命令。
+
+```bash
+bash scripts/install.sh --cuda12 --prefix "$HOME/opt/cube-0.1" --jobs 4
+source "$HOME/opt/cube-0.1/env.sh"
+file "$CUBE_PREFIX/bin/cube"
+cube --help
+```
+
+安装脚本用 uv 获取构建用的 Python 3.11、Cython、CMake、Ninja 及锁定的依赖，启用 `CUBE_BUILD_EXECUTABLE` 并关闭 `CUBE_BUILD_PYTHON`。命令入口和调度器编译进 ELF 程序。私有 CPython、编译后的辅助模块、科学计算库和 GPU 运行库在 `libexec/cube` 中。可直接从计算目录执行 `cube input`。复制或移动安装时需保留整个目录。需要 GROMACS 读取 TPR 力场时请另外提供 `gmx`。
+
+默认选择 CUDA 12.8，量化依赖含 GPU4PySCF 1.9.1、CuPy 13.4.1 和 cuTENSOR 2.2.0。在分配到 NVIDIA GPU 后运行 `cube-check-gpu` 验证张量收缩和 H₂ 单点。仅使用 CPU 时把 `--cuda12` 改成 `--cpu`。两个模式使用不同安装目录。
+
+其他 KMC 编译目标按工具链自动检测，`--all-native` 要求具备 C++17、Fortran 和 Rust/Cargo，`--skip-native-kmc` 只跳过这些额外目标。安装到旧版目录时请选择空目录。更新同一版本时重新拉取源码并运行安装脚本。请避开正在使用该安装的计算任务。
+
+## 开发用 Python 环境
+
+下面的命令供开发人员从源码运行，已经编译了 ELF 的用户可以跳过。
 
 ```bash
 uv sync --locked --extra workflow --extra transport --extra dynamics --extra dos
@@ -33,7 +54,7 @@ uv sync --locked --extra workflow --extra quantum-cuda13
 
 单体与周期 DOS 均可指定 `qc-engine = gpu-pyscf`。数值展宽、元素投影与有效 Hamiltonian 对角化可独立选择 `dos-backend = gpu`。周期量化使用 GPU4PySCF 的 PBC 接口，运行记录包含实际 SCF 类和显卡型号。
 
-## 用 CMake 构建和安装 Cube
+## 用 CMake 构建开发用 wheel 和原生库
 
 准备 CMake 3.25 或更新版本、C++17 编译器、Fortran 编译器、Cargo/Rust、Python 3.11+ 和 uv。默认构建编译 C++、Fortran 和 Rust，调用 uv 生成 Python wheel。已有 Ninja 时可在首条 CMake 命令添加 `-G Ninja`。在 Linux 仓库根目录运行：
 
@@ -56,7 +77,7 @@ cmake --install build/cmake --prefix "$HOME/.local"
 | 只构建 C++/Fortran | 配置时加 `-DCUBE_BUILD_PYTHON=OFF -DCUBE_BUILD_RUST=OFF -DBUILD_TESTING=OFF` |
 | 只使用 Python | `uv sync --locked`，按计算类型选择 extras |
 
-单配置生成器的原生程序在 `build/cmake/bin/`。可用 CUBE_BUILD_CPP、CUBE_BUILD_FORTRAN、CUBE_BUILD_RUST 和 CUBE_BUILD_PYTHON 四个 CMake 选项选择语言。不同编译器或 Debug/Release 安装请各用一个前缀，以保持 Fortran 模块与库匹配。多配置生成器构建时使用 `--config Release`、测试时使用 `-C Release`、安装时使用 `--config Release`。CTest 会选择本次构建的程序做 Python、C++、Rust、Fortran 的逐事件比较。原 `scripts/build.py` 和 `scripts/check.py` 调用同一套 CMake 构建。GPU 量化依赖仍由 uv 的 `quantum-cuda13` extra 提供。
+单配置生成器的原生程序在 `build/cmake/bin/`。可用 CUBE_BUILD_CPP、CUBE_BUILD_FORTRAN、CUBE_BUILD_RUST 和 CUBE_BUILD_PYTHON 四个 CMake 选项选择语言。不同编译器或 Debug/Release 安装请各用一个前缀，以保持 Fortran 模块与库匹配。多配置生成器构建时使用 `--config Release`、测试时使用 `-C Release`、安装时使用 `--config Release`。CTest 会选择本次构建的程序做 Python、C++、Rust、Fortran 的逐事件比较。原 `scripts/build.py` 和 `scripts/check.py` 调用同一套 CMake 构建。GPU 量化按版本选用 `quantum-cuda12` 或 `quantum-cuda13`，避免在同一环境混装。
 
 ## 构建网页文档
 

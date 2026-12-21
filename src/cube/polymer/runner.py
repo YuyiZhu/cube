@@ -98,7 +98,7 @@ def run(settings, *, resume=False):
     root = Path(settings["output"])
     started = time.monotonic()
     sources = {key: file_hash(settings[key]) for key in ("lammps-data", "lammps-dump")}
-    modules = {p.name: file_hash(p) for p in Path(__file__).parent.glob("*.py")}
+    modules = {p.name: file_hash(p) for p in Path(__file__).parent.glob("*" + Path(__file__).suffix)}
     key = fingerprint([settings, sources, modules])
     if root.exists():
         if not resume or not (root/"report.json").is_file():
