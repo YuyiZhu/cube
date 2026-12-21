@@ -57,5 +57,5 @@ wren-surface-hopping = "cube.surface_hopping.cli:main"
 
 [tool.uv.build-backend]
 module-name = ["cube", "wren"]
-source-include = ["wren", "cube", "input", "benchmarks/**", "docs/**", "examples/**", "cpp/**", "fortran/**", "rust/Cargo.toml", "rust/Cargo.lock", "rust/src/**", "rust/tests/**", "rust/examples/**", "tests/**", "scripts/**", "CMakeLists.txt", "cmake/**", "runs/e006_9-32_0_transport/data/**", "runs/e_006_ether_12-17_0/*.kmc", "runs/cube_input_2026-11-07/cpu-F2-reorganization.json", "Makefile", "uv.lock"]
+source-include = ["README.en.md", "wren", "cube", "input", "benchmarks/**", "docs/**", "examples/**", "cpp/**", "fortran/**", "rust/Cargo.toml", "rust/Cargo.lock", "rust/src/**", "rust/tests/**", "rust/examples/**", "tests/**", "scripts/**", "CMakeLists.txt", "cmake/**", "runs/e006_9-32_0_transport/data/**", "runs/e_006_ether_12-17_0/*.kmc", "runs/cube_input_2026-11-07/cpu-F2-reorganization.json", "Makefile", "uv.lock"]
 source-exclude = ["build/**", "dist/**", "rust/target/**", "**/cube-results/**", "examples/electrochemistry/results/**", "examples/two-fragment/results/**", "examples/two-fragment/geometry.h5", "**/__pycache__/**", "**/*.pyc"]

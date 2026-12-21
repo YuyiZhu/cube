@@ -1,5 +1,16 @@
 # 定义任意 KMC 模型
 
+## 四种语言的接口
+
+四个示例都模拟同一个排队系统。事件数可以随状态变化，模型负责提供速率和更新状态，引擎负责选择事件与推进时间。
+
+| 语言与示例 | 自定义模型 | 回调接口 | 自定义随机源 |
+|---|---|---|---|
+| [Python](../examples/generic.py) | 实现 `propensities` 和 `fire` | `EventModel[S]` | 带 `uniform()` 的对象 |
+| [C++17](../examples/generic.cpp) | 继承 `ukmc::Model` | `EventModel<State>` | `std::function<double()>` |
+| [Rust](../rust/examples/generic.rs) | 实现 `Model` trait | `EventModel<S>` | `RandomSource` trait |
+| [Fortran 2008](../examples/generic.f90) | 扩展 `model_t` | `callback_model_t` | `engine%random` 过程指针 |
+
 ## 数学模型与程序接口
 
 令状态为任意对象 `x`。每个事件 i 定义一个非负速率 `a_i(x)` 和变换 `T_i(x)`。引擎仅关心当前速率数组与按索引执行 `T_i` 的能力。状态可以包含连续数值，但它们只能在事件发生或外部规定的分段边界改变。若它们在事件间连续演化，需要积分 hazard 的算法。
