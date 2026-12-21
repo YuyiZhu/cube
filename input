@@ -46,8 +46,11 @@ $end
 $device_source
 # 源码：src/cube/workflow/resources.py::allocations 汇总各模块需求，src/cube/workflow/resources.py::launch 按作业预算启动并监控工作流。
 # executor = local             # local 在当前节点运行；slurm 在已有 sbatch/salloc 作业内将 GPU 量化任务分发到多个节点，每个进程一张卡。源码 src/cube/workflow/slurm.py。
-parallel_quantum = 1           # 1 在单节点并发运行已选的 one-mol、two-mol 和量化重组能，CPU、GPU、主机内存预算按三者之和计算。0 或省略为顺序执行。跨节点 executor=slurm 时设为 0。
-# 真空 DIPRO 同时启动 AB 和单体 SCF，单体检查点就绪后再投影。KMC 等待量化组完成。每个并发模块须使用独立输出目录。
+parallel_quantum = 1           # 0 或省略为顺序执行。1 为单节点固定分卡，one-mol、two-mol 和量化重组能并发，资源预算相加。跨节点 executor=slurm 时设为 0。
+# parallel_quantum = dynamic   # 替换上一行。单节点 two-mol 与 reorganization-energy 共享 GPU。若启用 one-mol 则先完成它。两个模块均需 gpu-pyscf。
+# 双卡示例：total_gpu=2，两个模块各设 gpu-count=2（各自上限）。起初每卡负责一个模块，空闲卡领取另一模块未开始的分子对或单体。每个任务独占一张卡。
+# 动态模式按共享卡数乘两模块中较大的 threads、max-memory-mb 预留 CPU 和主机内存，还须满足各模块的 cpu-cores 预算。
+# 固定分卡时真空 DIPRO 同时启动 AB 和单体 SCF，单体检查点就绪后再投影。KMC 等待量化组完成。每个并发模块须使用独立输出目录。
 total_cpu = 64                 # 并发逻辑 CPU 总预算；local 按当前亲和性限制，slurm 由作业步给每个任务分配 threads 个 CPU。
 total_gpu = 8                  # 允许同时使用的 GPU 上限。0 表示纯 CPU；模块分别用 gpu-count 选卡数，遵从 Slurm 的可见设备顺序。
 total_mem = 256GB              # 并发任务的主机内存总预算。跨节点按实际进程和 CPU 数量换算为 Slurm 作业步内存上限。支持 GB、GiB 等；1 GB = 1000 MB。显存单独由 GPU 管理。

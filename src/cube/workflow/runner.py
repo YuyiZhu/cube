@@ -146,7 +146,7 @@ def _protect_transport_input(inputs, task, output):
 
 
 def _quantum_stage(control, tasks, task, extracted, resume, protected, monomer_cache,
-                   publish, *, slurm=None, shared=None):
+                   publish, *, slurm=None, shared=None, dispatch=None):
     sections = control.sections
     kmc = sections.get(KMC, {})
     original_settings = sections[task]
@@ -197,7 +197,8 @@ def _quantum_stage(control, tasks, task, extracted, resume, protected, monomer_c
                     for pair in pairs:
                         _protect_transport_input(protected, task, directory/pair['id']/'transfer.json')
                 task_result = dimer_points(data, pairs, settings, mono_settings, monomer_cache,
-                                           control.path, control.sha256, resume, slurm=slurm, shared=shared)
+                                           control.path, control.sha256, resume, slurm=slurm, shared=shared,
+                                           dispatch=dispatch)
         else:
             from .reorganization_task import run_quantum_reorganization
             records = _select(data['monomers'], settings.get('molecules'), 'molecules')
@@ -207,10 +208,10 @@ def _quantum_stage(control, tasks, task, extracted, resume, protected, monomer_c
                     _protect_transport_input(protected, task, directory/f'{carrier}.csv')
                 for record in records:
                     _protect_transport_input(protected, task, directory/record['id']/'reorganization.json')
-            if settings.get('gpu-count', 0) and (slurm or settings['gpu-count'] > 1):
+            if settings.get('gpu-count', 0) and (slurm or dispatch or settings['gpu-count'] > 1):
                 from .reorganization_task import parallel_reorganization
                 task_result = parallel_reorganization(settings, data, records, source,
-                                                      control.path.parent, resume, slurm)
+                                                      control.path.parent, resume, slurm, dispatch=dispatch)
             else:
                 task_result = run_quantum_reorganization(settings, data, records, _atoms, resume=resume)
         if feeds_kmc:
@@ -274,7 +275,7 @@ def _run_workflow(control, plan, resume, resource_info=None):
             if task in group:
                 if task == group[0]:
                     from .parallel import run_group
-                    run_group(control, plan, extracted, resume, protected, report, summary_path)
+                    run_group(control, plan, extracted, resume, protected, report, summary_path, monomer_cache)
                 continue
             original_settings = sections[task]
             if task == 'reorganization-energy' and original_settings.get('energy-source') == 'external':

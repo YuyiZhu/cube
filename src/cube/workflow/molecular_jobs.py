@@ -282,7 +282,7 @@ def _run_batch(kind, items, settings, resume, *, slurm=None, context=None):
         return results
 
 
-def monomer_points(records, settings, directory, cache, resume, data=None, *, slurm=None):
+def monomer_points(records, settings, directory, cache, resume, data=None, *, slurm=None, dispatch=None):
     from .runner import _atoms
 
     keys = {}
@@ -303,19 +303,18 @@ def monomer_points(records, settings, directory, cache, resume, data=None, *, sl
             if embedded:
                 item["field_source"] = (data["archive_path"], data["archive_frame_row"], mol)
             pending.append(item)
+    results = (dispatch("monomer", pending, settings, resume) if dispatch else
+               _run_batch("monomer", pending, settings, resume, slurm=slurm))
     if embedded:
-        return {item["id"]: result for item, result in
-                zip(pending, _run_batch("monomer", pending, settings, resume, slurm=slurm), strict=True)}
-    for item, result in zip(
-        pending, _run_batch("monomer", pending, settings, resume, slurm=slurm), strict=True
-    ):
+        return {item["id"]: result for item, result in zip(pending, results, strict=True)}
+    for item, result in zip(pending, results, strict=True):
         cache[keys[item["id"]]] = result
     return {mol: cache[key] for mol, key in keys.items()}
 
 
 def dimer_points(
     data, pairs, settings, mono_settings, cache, control_path, control_sha256, resume, *, slurm=None,
-    shared=None
+    shared=None, dispatch=None
 ):
     from .runner import _atoms
 
@@ -382,11 +381,12 @@ def dimer_points(
             from .parallel import await_monomers
             await_monomers(shared, mono_dir, cache)
         points = monomer_points([monomers[m] for m in needed], mono_settings, mono_dir,
-                                 cache, resume, slurm=slurm)
+                                 cache, resume, slurm=slurm, dispatch=dispatch)
         for item in items:
             for key, mol in (("a", item["mol_i"]), ("b", item["mol_j"])):
                 item[key] = {k: points[str(mol)][k] for k in ("checkpoint", "checkpoint_sha256")}
-    results = _run_batch("dimer", items, settings, resume, slurm=slurm)
+    results = (dispatch("dimer", items, settings, resume) if dispatch else
+               _run_batch("dimer", items, settings, resume, slurm=slurm))
     outputs = {
         item["id"]: outcome for item, (outcome, _) in zip(items, results, strict=True)
     }
@@ -420,7 +420,7 @@ def dimer_points(
     }
 
 
-def execute_request(request):
+def execute_request(request, *, cache=None):
     if hasattr(os, "sched_setaffinity"):
         os.sched_setaffinity(0, request["cpus"])
     device = None
@@ -437,7 +437,7 @@ def execute_request(request):
         }
     if request["kind"] == "reorganization":
         from .reorganization_task import reorganization_shard
-        results = reorganization_shard(request)
+        results = reorganization_shard(request, cache=cache)
     else:
         results = [_calculate(request["kind"], item, request["settings"], request["resume"])
                    for item in request["items"]]

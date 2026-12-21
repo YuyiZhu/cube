@@ -1,0 +1,90 @@
+$charge-carrier
+do = 1
+get_dimers_monomers_fragments = 1
+one-mol = 0
+two-fragment = 0
+two-mol = 1
+reorganization-energy = 1
+kmc = 1
+$end
+
+$device_source
+executor = local
+parallel_quantum = dynamic
+total_cpu = 8
+total_gpu = 2
+total_mem = 64GB
+$end
+
+$get_dimers_monomers_fragments
+tpr = anneal_a.tpr
+gro = anneal_a_fix.gro
+xtc = anneal_a.xtc
+fragment-file = core.txt
+frame = -1
+frame_step = 1
+dimers_cutoff = 5
+fragments_cutoff = 6
+monomers-qmmm-cutoff = 5
+dimers-qmmm-cutoff = 5
+format = hdf5
+output = ./cube-workflow/geometry.h5
+$end
+
+$two-mol
+qc-engine = gpu-pyscf
+gpu-count = 2
+cpu-cores = 8
+threads = 2
+method = b3lyp
+basis-set = 6-31G(d)
+auxbasis = def2-universal-jkfit
+grid-level = 3
+conv-tol = 1e-7
+max-cycle = 300
+max-memory-mb = 20000
+transfer-integrals-method = POD2
+carriers = hole,electron
+use-qmmm = true
+output = ./cube-workflow/qc/two-mol
+$end
+
+$reorganization-energy
+qc-engine = gpu-pyscf
+gpu-count = 2
+threads = 2
+method = b3lyp
+basis-set = 6-31G(d)
+auxbasis = def2-universal-jkfit
+grid-level = 3
+conv-tol = 1e-7
+max-cycle = 300
+max-memory-mb = 20000
+re-method = 4-points
+carriers = hole,electron
+opt-maxsteps = 100
+environment = qmmm
+mm-source = manifest
+mm-frozen = true
+mm-vdw = tpr
+output = ./cube-workflow/reorganization
+$end
+
+$kmc
+backend = gpu
+carriers = hole,electron
+temperature = 300
+electric-field-v-m = 0,0,0
+duration = 2e-8 #20ns
+trajectories = 4000
+samples = 201
+seed = 42
+max-events = 1000000
+fit-start = 0.5
+relative-tolerance = 0.15
+trace-trajectories = 30
+exact-max-sites = 512
+site-energy-model = four-point-adiabatic
+pair-reorganization-model = four-point-directional
+output = ./cube-workflow/results/charge-carrier
+$end

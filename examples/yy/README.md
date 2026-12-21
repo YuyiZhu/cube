@@ -112,6 +112,19 @@ Slurm 负责申请资源，`$device_source` 在分配的资源内限制 Cube。�
 - `$kmc` 使用 `backend = gpu` 时单卡并行多条独立载流子轨迹。不能给该段添加 `gpu-count`。
 - 主入口 `do = 1` 按入口内开关选择子模块。独立子模块可自行设 `do = 1`，主入口全关时它仍运行。模板默认独立开启结构提取，单独算量化时记得关掉它。相对路径以控制文件所在目录为准。
 
+## 两张 GPU 动态分担二聚体和重组能
+
+源码示例为 `examples/yy/dynamic.input` 和 `examples/yy/dynamic.sbatch`。安装后，在包含 `anneal_a.tpr`、`anneal_a_fix.gro`、`anneal_a.xtc`、`core.txt` 的新计算目录执行以下命令。确保计算节点能找到 `gmx`，按集群要求设置脚本中的分区、GPU 型号和作业时限。
+
+```bash
+source "$HOME/opt/cube-0.1/env.sh"
+cp -n "$CUBE_PREFIX"/examples/dynamic/{input,run.sbatch} .
+cube input --check
+sbatch run.sbatch
+```
+
+在已有控制文件中，可将 `$device_source` 设为 `executor = local`、`parallel_quantum = dynamic`、`total_gpu = 2`。两个量化段各用 `qc-engine = gpu-pyscf` 和 `gpu-count = 2`。起初两张卡各处理一个模块。空闲卡可接手另一边未开始的分子对或单体。在运行中的 `dynamic-作业号.log` 搜索 `cube: GPU`，完成后在 `cube-workflow/workflow.json` 查看 `resources.parallel_group.workers` 中的分配记录。续算用 `sbatch run.sbatch --resume`。若开启 `one-mol`，它先独立执行。KMC 等两个模块汇总后运行。
+
 ## 并发计算单体、二聚体与重组能
 
 可以直接复制乙烯二聚体示例。它执行真空 B3LYP/6-31G(d) 单点、DIPRO 空穴耦合和第一个单体的四点法。真实体系需要替换几何和参数，删除 `molecules = 1` 后会计算所有选中分子。

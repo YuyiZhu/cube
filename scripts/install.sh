@@ -98,7 +98,9 @@ install -m 644 scripts/env.sh "$prefix/env.sh"
 if [[ $mode == cuda12 ]]; then
     mkdir -p "$prefix/cache/cuda" "$prefix/cache/cupy"
 fi
-install -d "$prefix/examples/yy" "$prefix/examples/parallel"
+install -d "$prefix/examples/yy" "$prefix/examples/parallel" "$prefix/examples/dynamic"
+install -m 644 examples/yy/dynamic.input "$prefix/examples/dynamic/input"
+install -m 644 examples/yy/dynamic.sbatch "$prefix/examples/dynamic/run.sbatch"
 install -m 644 examples/yy/{h2-*.xyz,input,run.sbatch} "$prefix/examples/yy/"
 install -m 644 examples/yy/README.md "$prefix/INSTALL.md"
 install -m 644 examples/yy/parallel.input "$prefix/examples/parallel/input"

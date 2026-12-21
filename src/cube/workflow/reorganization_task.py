@@ -59,7 +59,7 @@ def _environment_cutoff(settings, data, record):
     return value
 
 
-def parallel_reorganization(settings, data, records, source, control_dir, resume, slurm):
+def parallel_reorganization(settings, data, records, source, control_dir, resume, slurm, *, dispatch=None):
     from .frame_geometry import ArchiveFrame
     from .molecular_jobs import _run_batch
     from .reorganization_csv import write_reorganization_csv, UNITS
@@ -71,7 +71,8 @@ def parallel_reorganization(settings, data, records, source, control_dir, resume
     context = dict(control_dir=str(control_dir), frame=source.frame if isinstance(source, ArchiveFrame) else None)
     if isinstance(source, ArchiveFrame) and source.verified_version is not None:
         context['archive_version'] = source.verified_version
-    entries = _run_batch('reorganization', ids, settings, resume, slurm=slurm, context=context)
+    entries = (dispatch('reorganization', ids, settings, resume, context=context) if dispatch else
+               _run_batch('reorganization', ids, settings, resume, slurm=slurm, context=context))
     outputs, review = {}, {}
     for identity, entry in zip(ids, entries, strict=True):
         destination = review if 'reason' in entry else outputs
@@ -86,7 +87,7 @@ def parallel_reorganization(settings, data, records, source, control_dir, resume
     return report
 
 
-def reorganization_shard(request):
+def reorganization_shard(request, *, cache=None):
     from .frame_geometry import ArchiveFrame
     from .runner import _atoms, _load_dataset, _select
 
@@ -94,17 +95,24 @@ def reorganization_shard(request):
     version = tuple(context['archive_version']) if 'archive_version' in context else None
     source = (ArchiveFrame(Path(settings['input']), context['frame'], version)
               if context['frame'] is not None else None)
-    data = _load_dataset(settings, source, Path(context['control_dir']))
+    # The dynamic worker gets a fresh cache for each frame/batch. Keep a
+    # single verified frame and TPR dump per worker, not one per molecule.
+    if cache is None:
+        data = _load_dataset(settings, source, Path(context['control_dir']))
+    else:
+        if 'data' not in cache:
+            cache['data'] = _load_dataset(settings, source, Path(context['control_dir']))
+            cache['environment'] = _prepare_environment(settings, cache['data'])
+        data = cache['data']
     records = _select(data['monomers'], request['items'], 'molecules')
-    report = run_quantum_reorganization(settings, data, records, _atoms, resume=request['resume'], publish_csv=False)
+    kwargs = {} if cache is None else {'prepared': cache['environment']}
+    report = run_quantum_reorganization(settings, data, records, _atoms, resume=request['resume'],
+                                        publish_csv=False, **kwargs)
     entries = {**report.get('needs_review', {}), **report['outputs']}
     return [entries[identity] for identity in request['items']]
 
 
-def run_quantum_reorganization(settings, data, records, atoms_of, *, resume=False, publish_csv=True):
-    from .reorganization_csv import write_reorganization_csv, UNITS
-    from .minimum_modes import MinimumNeedsReview
-    directory = Path(settings.get('output', data['root']/'reorganization'))
+def _prepare_environment(settings, data):
     frame = fixed_environment = pair_parameters = None
     if settings['environment'] == 'qmmm':
         from .embedding import read_charges, load_manifest_environment
@@ -119,6 +127,14 @@ def run_quantum_reorganization(settings, data, records, atoms_of, *, resume=Fals
         if settings.get('mm-vdw') == 'tpr':
             from .lj import read_gromacs_lj
             pair_parameters = read_gromacs_lj(data['provenance']['settings']['tpr'], settings['gmx-executable'])
+    return frame, fixed_environment, pair_parameters
+
+
+def run_quantum_reorganization(settings, data, records, atoms_of, *, resume=False, publish_csv=True, prepared=None):
+    from .reorganization_csv import write_reorganization_csv, UNITS
+    from .minimum_modes import MinimumNeedsReview
+    directory = Path(settings.get('output', data['root']/'reorganization'))
+    frame, fixed_environment, pair_parameters = prepared or _prepare_environment(settings, data)
 
     adapter = settings.get('adapter')
     if adapter:

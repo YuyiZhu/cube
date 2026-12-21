@@ -130,6 +130,30 @@ $$
 
 真空 DIPRO 在同一帧内同时计算单体与二聚体 SCF，投影前等待该帧单体检查点，按几何和计算设置匹配后复用。重组能优化独立进行。POD2 不需要单体轨道。提取完成后才启动并发组，汇总完成后才启动后续输运。可参考源码的 `examples/yy/parallel.input` 和 `examples/yy/parallel.sbatch`，几何文件来自 `examples/quantum/methods/manifest.json`。
 
+## 二聚体和重组能动态共享 GPU
+
+在同一台机器上同时运行 `$two-mol` 和 `$reorganization-energy` 时，可以让先空闲的 GPU 领取另一模块尚未开始的任务。两张卡的例子如下。
+
+```text
+$device_source
+executor = local
+parallel_quantum = dynamic
+total_cpu = 8
+total_gpu = 2
+total_mem = 64GB
+$end
+```
+
+两个量化段都设置 `qc-engine = gpu-pyscf`、`gpu-count = 2`、`threads = 2` 和 `max-memory-mb = 20000`。模块的 `gpu-count` 限制该模块同时占用的卡数，`total_gpu` 限制共享池的总卡数。请给两个模块设置独立输出目录。如果还选了 `$one-mol`，会先完成单体阶段。仅选一个模块时按该模块的常规路径执行。
+
+1. 第一张卡处理一个二聚体，第二张卡处理一个单体的完整四点法。每张卡完成当前任务后，优先领取自己模块的下一项。
+2. 如果一边的待领取任务耗尽，空闲卡立即从另一边领取任务，已开始的计算保持在原卡。只剩一个正在优化的单体时，另一张卡会空闲。
+3. 各模块按输入顺序汇总 CSV。KMC 等待两个模块返回结果。计算报错后停止派发新任务。用 `--resume` 可复用已完成且通过校验的结果。
+
+至少需要两张卡。两个模块的卡数上限之和应大于共享卡数，推荐各自设为 `total_gpu`。省略 `total_gpu` 时，池大小取两个上限的较大值。每张卡按两模块和必要的单体计算中最大的线程数和主机内存需求预留资源，同时满足各模块的 `cpu-cores` 预算。上述例子若 `two-mol` 指定 `cpu-cores = 8`，合计预算为 8 个逻辑 CPU、2 张卡、40000 MB 主机内存。每个量化进程使用 2 个 CPU 线程。
+
+Slurm 下用一个作业步在单节点启动一次 Cube。不要设置 `executor = slurm`。参见 `examples/yy/dynamic.input` 和 `examples/yy/dynamic.sbatch`。日志中的 `cube: GPU … -> …` 表示模块分配或切换。完成后检查 `workflow.json` 的 `resources.parallel_group.workers`，其中 `switches` 记录每次分配及首项编号，`counts` 包含续算时复用的任务。
+
 ## 用 Slurm 将同一份 input 分到多个节点
 
 在共享文件系统上放置 Cube、Python 环境、输入和输出。每个节点须能用同一个绝对路径读取这些文件。仓库的 `examples/slurm/` 提供 4 个不同键长的 H₂、完整控制文件和两节点四卡的提交脚本。提交前把脚本中的分区名改为集群实际名称，并在登录节点激活所有计算节点均可使用的 GPU4PySCF 环境。

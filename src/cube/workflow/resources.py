@@ -32,9 +32,10 @@ def normalize(raw):
             raise ValueError("executor must be local or slurm")
         result["executor"] = executor
     if "parallel_quantum" in raw:
-        if raw["parallel_quantum"] not in ("0", "1"):
-            raise ValueError("parallel_quantum must be 0 or 1")
-        result["parallel_quantum"] = int(raw["parallel_quantum"])
+        mode = raw["parallel_quantum"].lower()
+        if mode not in ("0", "1", "dynamic"):
+            raise ValueError("parallel_quantum must be 0, 1 or dynamic")
+        result["parallel_quantum"] = mode if mode == "dynamic" else int(mode)
         if result["parallel_quantum"] and result.get("executor") == "slurm":
             raise ValueError("parallel_quantum needs executor=local within a single node")
     for key in ("total_cpu", "total_gpu"):
@@ -149,8 +150,33 @@ def allocations(sections, tasks, *, local_only=False):
 
 
 def parallel_group(sections, requests):
-    if not sections.get(SECTION, {}).get("parallel_quantum"):
+    budget = sections.get(SECTION, {})
+    if not budget.get("parallel_quantum"):
         return None
+    if budget["parallel_quantum"] == "dynamic":
+        names = ["two-mol", "reorganization-energy"]
+        if not all(n in requests for n in names):
+            return None  # --only or a single selected module
+        if not all(sections[n].get("qc-engine") == "gpu-pyscf" and requests[n]["gpu"] for n in names):
+            raise ValueError("parallel_quantum=dynamic needs gpu-pyscf in two-mol and reorganization-energy")
+        caps = {n: requests[n]["gpu"] for n in names}
+        count = min(budget.get("total_gpu", max(caps.values())), sum(caps.values()))
+        if count < 2 or count == sum(caps.values()):
+            raise ValueError("parallel_quantum=dynamic needs at least two GPUs and overlapping gpu-count "
+                             "limits; set both gpu-count values to total_gpu")
+        # Any card can run either module. Reserve the larger per-worker
+        # requirement on each card, without adding both whole-stage peaks.
+        stages = [sections[n] for n in names]
+        pair, mono = sections["two-mol"], sections.get("one-mol")
+        if mono and needs_monomers(pair) and not pair.get("use-qmmm") and not mono.get("use-qmmm"):
+            if mono["qc-engine"] != "gpu-pyscf":
+                raise ValueError("parallel_quantum=dynamic needs gpu-pyscf for prerequisite monomers")
+            stages.append(mono)
+        threads = max(s["threads"] for s in stages)
+        memory = max(s["max-memory-mb"] for s in stages)
+        total = dict(cpu=max(count * threads, *(requests[n]["cpu"] for n in names)),
+                     gpu=count, mem_mb=count * memory)
+        return dict(mode="dynamic", tasks=names, total=total, gpu_limits=caps, threads_per_gpu=threads)
     names = [n for n in QUANTUM_GROUP if n in requests and
              sections[n].get("energy-source") != "external"]
     if len(names) < 2:

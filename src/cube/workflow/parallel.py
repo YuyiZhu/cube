@@ -68,9 +68,12 @@ def _check_outputs(control, group, extracted):
             paths[path] = task
 
 
-def run_group(control, plan, extracted, resume, protected, report, summary):
+def run_group(control, plan, extracted, resume, protected, report, summary, monomer_cache=None):
     group = plan["parallel_group"]["tasks"]
     _check_outputs(control, group, extracted)
+    if plan["parallel_group"].get("mode") == "dynamic":
+        from .dynamic import run_dynamic
+        return run_dynamic(control, plan, extracted, resume, protected, report, summary, monomer_cache)
     slots = partition(report["resources"], group)
     report["resources"]["parallel_group"] = dict(plan["parallel_group"], assignments=slots)
     for task in group:
