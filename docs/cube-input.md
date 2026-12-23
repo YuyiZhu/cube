@@ -212,7 +212,62 @@ lambda = [Eq(R0) - Eq(Rq)] + [E0(Rq) - E0(R0)]
 
 MD 瞬时坐标只作为优化起点。geomeTRIC 在 CPU 控制优化；GPU 模式的每步能量/梯度来自 GPU4PySCF，并明确传回优化器。默认 `opt-maxsteps = 100`；SCF 或优化不收敛时不报告成功的重组能。保存优化 XYZ、逐步坐标/梯度、四个 Hartree 能量、两项松弛能及 eV 总和，另记录开壳层自旋平方。负松弛项超出 1e-5 eV 容差时拒绝给出成功结果，不取绝对值掩盖问题。未执行频率分析来证明所得驻点一定是全局极小值。
 
-### 开壳层梯度显存不足时如何续算
+## GFN2-xTB 预优化
+
+需要减少大基组几何优化的梯度计算次数时，在已有的 `$reorganization-energy` 段中加入以下参数。根目录 [input](../input) 已启用这条路径。旧输入省略 `preopt-method` 时直接用目标方法优化。
+
+```text
+preopt-method = gfn2-xtb
+preopt-hessian = true
+preopt-maxsteps = 100
+preopt-accuracy = 0.001
+preopt-max-cycle = 300
+preopt-threads = 4
+```
+
+| 参数 | 默认值 | 作用 |
+|---|---|---|
+| `preopt-method` | `off` | `gfn2-xtb` 开启半经验预优化。关闭时同时注释其余 `preopt-*` 项。 |
+| `preopt-hessian` | `true` | 用预优化构型和 geomeTRIC 迭代得到的近似笛卡尔 Hessian 初始化目标优化器。`false` 只传构型。 |
+| `preopt-reproject` | `false` | 需要 `preopt-hessian = true`。若直接转换到内坐标产生过小或负的特征值，尝试用两种方法在同一构型的梯度重新转换。 |
+| `preopt-maxsteps` | 100 | 每个态的预优化几何步数上限，正整数。目标几何优化仍使用 `opt-maxsteps`。 |
+| `preopt-accuracy` | 0.001 | xTB 的无量纲精度参数，允许 0.0001 到 1000，越小越严格。目标 SCF 仍使用 `conv-tol`。 |
+| `preopt-max-cycle` | 300 | 每次 xTB 自洽电荷计算的迭代上限，正整数。目标 SCF 仍使用 `max-cycle`。 |
+| `preopt-threads` | 继承 `threads` | 每个预优化任务的 CPU 线程数，取 1 到 `threads`。若每个 GPU 任务只分配 2 个 CPU 线程，填 2 或省略此行。 |
+
+**中性态**从输入结构开始，依次做 GFN2-xTB 预优化和目标方法精修。阳离子、阴离子各自从精修后的中性态出发，分别按自身电荷和自旋重复这两步。两个载流子共用一个中性单点，共做 7 个目标方法的单点。四点能量全部由 `qc-engine`、`method` 和 `basis-set` 指定的目标方法计算。预优化不改动单体和二聚体的转移积分任务。
+
+若日志中出现 `Eigenvalues below ... returning guess`，geomeTRIC 可能在初期重置了近似 Hessian。[笛卡尔坐标和内坐标之间的 Hessian 转换](https://geometric.readthedocs.io/en/latest/transition.html#hessian-transformation)含有梯度项。启用 `preopt-reproject` 后，Cube 在同一个预优化终点使用 xTB 末步梯度和目标方法首步梯度。直接转换的最小特征值不高于 1e-5 时，先恢复 xTB 的内坐标曲率，再用目标梯度转回笛卡尔形式。仅在源矩阵正定且往返转换通过核验时采用新矩阵。否则保留原矩阵和优化器的重置机制。首步的目标梯度只计算一次。
+
+可在 `*.optimization.json` 的 `optimization.preoptimization.hessian_projection` 中查看转换结果。`action = reprojected` 表示启用了新矩阵，`unchanged` 表示原矩阵可以直接使用。`source_not_positive` 和 `roundtrip_failed` 分别表示源曲率不足和往返检查未通过。转换只影响目标优化的初始矩阵，后续迭代仍可正常更新或重置 Hessian。近似 Hessian 的特征值不能用于判断真实振动频率。
+
+预优化适用于**真空和冻结 MM 的基态四点法**，包括显式给出的两个 SCF 态。S0/S1 的 TDA 优化、外部能量分析和能隙统计不能启用此选项。预优化使用 CPU，随后按 `qc-engine` 使用 CPU 或 GPU。选用 GPU 时，同一任务预优化期间仍占用其分配的 GPU 名额。各态依次计算，预优化线程不会额外申请资源。
+
+在 **QM/MM** 计算中，两阶段使用同一组冻结的 MM 位置和电荷。若指定 QM–MM LJ，两个阶段都计入同一套 LJ 能量和梯度。GFN2-xTB 使用其[点电荷嵌入模型](https://xtb-docs.readthedocs.io/en/latest/pcem.html)，静电阻尼与目标 PySCF 势能面有差别。MD 拓扑和分离式输入使用 MM 元素选择原子硬度。四列 `x y z q` 点电荷文件不含元素，预优化统一采用氢的硬度，在记录中标注 `mm_hardness = hydrogen`。需要逐元素硬度时使用含元素信息的输入。
+
+### 安装和核验
+
+在 Linux x86_64 上用 `scripts/install.sh --cuda12` 或 `--cpu` 重新编译后，独立可执行程序自带 xTB 绑定。以源码运行时，优先使用能加载的 `xtb-python`，否则查找 `PATH` 上的 `xtb`。两者都不可用时会报错。使用 [冻结 Na⁺ 的水分子示例](../examples/reorganization/preopt.input) 可以先验证流程。该算例仅用于测试接口，力场系数为示例值。
+
+```bash
+cube examples/reorganization/preopt.input --check
+cube examples/reorganization/preopt.input
+cube examples/reorganization/preopt.input --resume
+```
+
+每个态写出 `*.preopt.xyz`、`*.preopt.log`、`*.preopt.json`，启用矩阵传递时另写 `*.preopt.hessian.dat`（Hartree/Bohr²）。`*.optimization.json` 的 `optimization.preoptimization` 记录预优化耗时和梯度评估次数。`*.optimized.xyz` 和 `*.trace.json` 记录目标方法的结果。xTB 自洽或几何优化不收敛会停止该任务。使用 `--resume` 时会核验输入、版本和已完成阶段的文件，更改参数后应使用新输出目录。
+
+### 如何核对构象和耗时
+
+每个电荷态的 `*.optimization.json` 可用于拆分计时。开启预优化时，`optimization.preoptimization.elapsed_seconds` 是 CPU 预优化秒数，`optimization.target_elapsed_seconds` 是目标方法的优化秒数（含初始化及所选的验频步骤），不含四点法单点。预优化与精修的梯度评估次数分别见 `optimization.preoptimization.evaluations` 和 `optimization.evaluations`。载流子四点法的整分子耗时见 `reorganization.json` 的 `elapsed_seconds`，比较加速比时应使用全新输出目录，避免计入续算跳过的步骤。
+
+每个任务先在 CPU 预优化，再使用指定的量化后端精修。选择 `gpu-pyscf` 时，CPU 预优化阶段仍占用该任务的 GPU 配额，`preopt-threads` 从本任务的 `threads` 里分配。
+
+开启预优化时，Cube 将预优化和精修的结果分别与该态的起始构型比较。若按共价半径推断可能成键、断键，或重原子二面角变化超过 60°，会打印警告并在 `*.optimization.json` 的 `optimization.conformer_review` 中标明阶段和原子编号（从 1 开始）。该提示保留计算结果，请结合 `*.preopt.xyz` 和 `*.optimized.xyz` 检查是否仍在研究同一分子和构象。
+
+建议在同一分子和同一冻结环境下，分别测量关闭预优化、只传坐标、传坐标加 Hessian 的端到端时间，并对比两种载流子的重组能和最终构象。不同起点可能落到不同局部极小值。近似 Hessian 仅初始化第一次目标优化，验频和虚频修复仍在目标势能面上进行。
+
+## 开壳层梯度显存不足时如何续算
 
 如果 SCF 已经收敛，随后在 GPU4PySCF 1.9.1 的 `df/grad/uhf.py` 中计算交换项梯度时显存不足，可以给本次运行单独准备一个较小分块的后端。以下命令须使用原计算的 Python 环境，在原任务结束后执行。第一行只执行一次，目标目录须为新目录。
 

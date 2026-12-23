@@ -24,6 +24,10 @@ def main(argv=None):
             plan = control.execution_plan() if args.check else control.plan()
             if args.check:
                 plan['check'] = {'status': 'passed', 'scope': 'task_dependencies'}
+                if ('reorganization-energy' in plan['tasks'] and
+                        control.sections['reorganization-energy'].get('preopt-method') == 'gfn2-xtb'):
+                    from .xtb_engine import backend
+                    plan['check']['preoptimization'] = backend()
                 if 'polymer' in plan['tasks']:
                     from cube.polymer.runner import load
                     polymer = load(control.sections['polymer'])

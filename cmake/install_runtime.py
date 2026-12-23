@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 import py_compile
 import shutil
+import subprocess
 import sys
 import sysconfig
 import tempfile
@@ -30,10 +31,16 @@ with tempfile.TemporaryDirectory(dir=runtime.parent) as tmp:
     packages = python / "site-packages"
     shutil.copytree(stdlib, python, ignore=shutil.ignore_patterns("site-packages", "__pycache__"))
     shutil.copy2(lib, root / "lib")
-    tools = ("cmake", "cmake-*", "Cython", "cython.py", "cython-*", "ninja", "ninja-*",
+    tools = ("cmake", "cmake-*", "Cython", "cython.py", "cython-*", "ninja", "ninja-*", "patchelf-*",
              "_virtualenv.*", "cube", "cube-*.dist-info", "wren", "cube-install.pth")
     shutil.copytree(site, packages, ignore=lambda path, names: shutil.ignore_patterns(
         "__pycache__", *(tools if Path(path) == site else ()))(path, names))
+    # The xtb 22.1 wheel's mctc-lib advertises an executable stack, which
+    # recent glibc rejects on dlopen. Restrict only the ELF's private copy.
+    for dependency in (packages / "xtb.libs").glob("libmctc-lib-*.so.*"):
+        patcher = Path(sys.executable).with_name("patchelf")
+        subprocess.run([patcher if patcher.is_file() else "patchelf", "--clear-execstack", dependency],
+                       check=True)
     for src in (source / "src/cube").rglob("*"):
         rel = src.relative_to(source / "src")
         if rel.as_posix() in ("cube/workflow/cli.py", "cube/workflow/runner.py"):

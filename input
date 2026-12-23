@@ -170,6 +170,7 @@ $end
 
 $reorganization-energy
 # 源码：src/cube/workflow/reorganization_task.py::run_quantum_reorganization 按态对和环境分派，src/cube/workflow/reorganization.py::calculate_reorganization 实现载流子四点法。
+# 源码：src/cube/workflow/preoptimization.py::preoptimize 用 GFN2-xTB 预优化各电荷态，随后在目标理论水平完整优化并计算所有单点。
 # 源码：src/cube/workflow/embedding.py 构建冻结 MM 环境，src/cube/workflow/reorganization_task.py::analyze_existing 处理已有能量或能隙数据。
 # do = 1                       # 独立计算或分析重组能。下列活动参数选择冻结 MM 环境中的载流子四点法。
 qc-engine = gpu-pyscf           # SCF 后端。gpu-pyscf 使用 GPU4PySCF；pyscf 使用 CPU。运行前安装对应的量化依赖。
@@ -186,6 +187,14 @@ max-memory-mb = 24000          # 单个 PySCF 进程的主机内存预算，单�
 re-method = 4-points           # 四点法在 A、B 两态的平衡几何上分别评价两种电子态。另有 vertical-gradient 和 linear-response 数据分析。
 carriers = hole,electron       # 用中性与阳离子/阴离子态计算两种载流子的重组能。显式指定 state-a 与 state-b 时移除此简写。
 opt-maxsteps = 100             # 每次几何优化的最大步数，默认 100；四点法分别优化两个电子态。
+preopt-method = gfn2-xtb       # CPU 半经验预优化，支持真空和冻结 MM 的基态四点法。省略或设为 off 时直接用目标方法优化。
+# 对比起始构型与两次优化的结果。若提示可能成键、断键或重原子扭转过大，使用重组能前请检查对应的 XYZ 文件。
+# preopt-hessian = true        # 默认 true，向目标优化器传递构型和近似 Hessian。false 仅传构型。该矩阵不用于验频。
+# preopt-reproject = true      # 默认 false。仅传递 Hessian 时可开启。若直接转换产生非正曲率，尝试保留预优化的内坐标曲率。
+# preopt-maxsteps = 100        # 每个电荷态的预优化步数上限，独立于 opt-maxsteps。
+# preopt-accuracy = 0.001      # xTB 精度参数，无量纲，默认 0.001，范围 0.0001 至 1000。值越小越严格。
+# preopt-max-cycle = 300       # 每步预优化中 xTB 自洽电荷迭代上限，默认 300。最终 SCF 使用上面的 max-cycle。
+# preopt-threads = 4           # 预优化使用的 CPU 线程数，默认继承 threads，不可超过它。关闭预优化时注释这些可选项。
 # frequency-mode = repair      # 计算四点法的两个优化态。off（默认）跳过验频，check 验频，repair 沿虚频模式双向扰动、重优化并重新验频。
 # frequency-step-bohr = 0.002  # check/repair 使用总梯度中心差分，QM 坐标单边位移，单位 bohr；冻结 MM 位置、电荷与 LJ 参数固定。
 # imaginary-max-rounds = 3     # repair 的最大双向修复轮数。若仍有负曲率，记录待复核并终止该分子的四点法。
@@ -210,7 +219,7 @@ mm-vdw = tpr                   # 从 GROMACS TPR 取 QM–MM 的 LJ 12-6 系数�
 # forcefield = forcefield.json # 可选的 QM–MM LJ 力场；提供时选 mm-vdw=forcefield，省略文件时选 none。
 # electrostatics = point-charge # 分文件模式采用固定点电荷嵌入，当前支持 point-charge。
 
-# 显式态对示例。S0/S1 四点优化需切换 qc-engine=pyscf、auxbasis=none、environment=vacuum，并移除 carriers 及 MM 项。
+# 显式态对示例。S0/S1 四点优化需切换 qc-engine=pyscf、auxbasis=none、environment=vacuum，并移除 carriers、预优化及 MM 项。
 # state-a = S0                 # 初态。S0 是中性单重基态简写；可用含 name、charge、multiplicity、solver、root 的内联表。
 # state-b = S1                 # 末态。S1 是首个单重 TDA 激发态；两个态须成对提供，也可指定不同电荷/自旋的 SCF 基态。
 # root-gap-ev = 0.05           # eV，S1 优化时要求的最小能隙，默认 0.05。实际能隙低于或等于此阈值时停止。

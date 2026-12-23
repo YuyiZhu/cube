@@ -28,6 +28,11 @@ with tempfile.TemporaryDirectory() as tmp:
     run(exe, "--help")
     run(prefix / "bin/cube-transfer", "--help")
     run(exe, prefix / "examples/parallel/input", "--plan")
+    if os.uname().machine == 'x86_64':
+        # Check the packaged example and the private binding in an isolated process.
+        plan = json.loads(run(exe, prefix / "examples/reorganization/preopt.input", "--check"))
+        if plan["check"]["preoptimization"]["name"] != "xtb-python":
+            raise RuntimeError("installed Cube could not load its GFN2-xTB binding")
     # An actual logged SCF catches PySCF trying to read a .pyc worker as text.
     shutil.copy(prefix / "examples/yy/h2-1.xyz", work)
     (work / "input").write_text("""$device_source

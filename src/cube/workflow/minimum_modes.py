@@ -257,7 +257,8 @@ def verify_minimum(initial, evaluate, relax, path, options, frozen_mm, identity,
         raise MinimumNeedsReview(f'frequency verification failed: {exc}; see {path}') from exc
 
 
-def optimize_with_checks(mol, sample, directory, label, maxsteps, frozen_mm, options, identity, electronic_anchor=None):
+def optimize_with_checks(mol, sample, directory, label, maxsteps, frozen_mm, options, identity,
+                         electronic_anchor=None, *, initial_hessian=None):
     """Drive geomeTRIC and keep displaced Hessian samples out of the optimization trace."""
     from pyscf.geomopt import as_pyscf_method, geometric_solver
 
@@ -275,6 +276,10 @@ def optimize_with_checks(mol, sample, directory, label, maxsteps, frozen_mm, opt
             return energy, gradient
 
         kwargs = {'subfrctor': 0} if frozen_mm else {}
+        # Only seed the first relaxation. Frequency checks and displaced
+        # mode repairs must use the target surface at their own coordinates.
+        if tag == 'initial' and initial_hessian is not None:
+            kwargs.update(hess_data=initial_hessian.tolist(), frequency=False)
         if tight:
             kwargs['convergence_set'] = 'GAU_TIGHT'
         converged, optimized = geometric_solver.kernel(as_pyscf_method(start, callback), maxsteps=maxsteps,

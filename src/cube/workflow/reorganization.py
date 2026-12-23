@@ -10,6 +10,7 @@ Optimization API: https://pyscf.org/user/geomopt.html
 from dataclasses import asdict
 import json
 from pathlib import Path
+import sys
 import time
 
 import numpy as np
@@ -21,6 +22,7 @@ from cube import reorganization as reorganization_core
 from .control import scf_config
 from .dimers import file_hash, fingerprint, xyz_text
 from .minimum_modes import exclusive_frequency_output, frequency_options, optimize_with_checks
+from .preoptimization import options as preopt_options, preoptimize
 from .scf import make_mean_field, run_single_point, scf_record
 
 
@@ -30,14 +32,26 @@ def four_point_terms(e0_r0, eq_r0, eq_rq, e0_rq):
     return {'charged_relaxation': terms['on_b'], 'neutral_relaxation': terms['on_a'], 'total': terms['sum']}
 
 
-def _optimize(atoms, config, charge, directory, maxsteps, *, resume=False, embedding=None, spin=None, label=None, frequency=None):
+def _conformer_review(reference, preliminary, refined, charges):
+    """Compare both structures to the same state-specific starting geometry."""
+    from .minimum_modes import conformer_change
+    changes = {}
+    for phase, coords in (('preoptimization', preliminary), ('target', refined)):
+        reason = conformer_change(reference, coords, charges)
+        if reason:
+            changes[phase] = reason
+    return changes
+
+
+def _optimize(atoms, config, charge, directory, maxsteps, *, resume=False, embedding=None, spin=None,
+              label=None, frequency=None, preopt=None):
     if spin is None:
         spin = 0 if charge == 0 else 1
     if label is None:
         label = 'neutral' if charge == 0 else ('cation' if charge > 0 else 'anion')
     from . import scf, minimum_modes, embedding as embedding_module
     key = fingerprint({'atoms': atoms, 'config': asdict(config), 'charge': charge, 'spin_2s': spin, 'maxsteps': maxsteps, 'frequency': frequency,
-                       'embedding_fingerprint': embedding.fingerprint if embedding else None,
+                       'embedding_fingerprint': embedding.fingerprint if embedding else None, 'preoptimization': preopt,
                        'implementation_sha256': {p: file_hash(p) for p in (
                            __file__, scf.__file__, embedding_module.__file__, minimum_modes.__file__)}})
     metadata = directory/f'{label}.optimization.json'
@@ -84,6 +98,12 @@ def _optimize(atoms, config, charge, directory, maxsteps, *, resume=False, embed
         return float(energy), gradient, details
 
     try:
+        initial_hessian = preliminary = None
+        if preopt:
+            reference = np.asarray([r for _, r in atoms], dtype=float)
+            atoms, initial_hessian, preliminary = preoptimize(
+                atoms, config.basis, charge, spin, directory, label, preopt, embedding, resume)
+        target_start = time.perf_counter()
         mf = make_mean_field(atoms, config, charge=charge, spin=spin, log=directory/f'{label}.optimization.log', embedding=embedding)
         scanner = mf.nuc_grad_method().as_scanner()
         gradient_class = type(scanner).__module__+'.'+type(scanner).__name__
@@ -98,8 +118,17 @@ def _optimize(atoms, config, charge, directory, maxsteps, *, resume=False, embed
                 from pyscf.qmmm.itrf import QMMMGrad
             if not isinstance(scanner, QMMMGrad):
                 raise RuntimeError('QM/MM optimizer is missing MM contributions to the QM gradient')
+        sample = evaluate
+        if preliminary and preopt.get('reproject'):
+            from .hessian_transfer import prepare_step
+            preliminary = preliminary.copy()
+            gradient = preliminary.pop('final_gradient_hartree_per_bohr')
+            initial_hessian, sample, info = prepare_step(mf.mol, evaluate, initial_hessian, gradient)
+            preliminary['hessian_projection'] = info
+            print(f"cube: {directory.name}/{label} initial Hessian {info['action']}", flush=True)
         optimized, trace, verification = optimize_with_checks(
-            mf.mol, evaluate, directory, label, maxsteps, embedding is not None, frequency, key)
+            mf.mol, sample, directory, label, maxsteps, embedding is not None, frequency, key,
+            initial_hessian=initial_hessian)
         xyz = optimized.atom_coords(unit='Angstrom')
         result = [(optimized.atom_symbol(i), tuple(map(float, xyz[i]))) for i in range(optimized.natm)]
         environment_name = 'vacuum' if embedding is None else 'frozen-MM electrostatic QM/MM'
@@ -112,6 +141,19 @@ def _optimize(atoms, config, charge, directory, maxsteps, *, resume=False, embed
             details.update(mm_frozen=True, embedding_fingerprint=embedding.fingerprint,
                            optimized_region='QM_atoms_only', qm_mm_gradient_verified=True)
         suffixes = ['.trace.json', '.optimized.xyz']
+        if preliminary:
+            details['preoptimization'] = preliminary
+            details['target_elapsed_seconds'] = time.perf_counter() - target_start
+            review = _conformer_review(reference, np.asarray([r for _, r in atoms]), xyz,
+                                       optimized.atom_charges())
+            if review:
+                details['conformer_review'] = review
+                print(f'cube: warning: review {directory.name}/{label} before using reorganization energies: '
+                      + ', '.join(f'{phase}: {reason}' for phase, reason in review.items()),
+                      file=sys.stderr, flush=True)
+            suffixes.extend(['.preopt.json', '.preopt.xyz', '.preopt.log'])
+            if initial_hessian is not None:
+                suffixes.append('.preopt.hessian.dat')
         if verification:
             details['frequency_verification'] = verification
             suffixes.append('.frequencies.json')
@@ -145,6 +187,9 @@ def calculate_reorganization(atoms, settings, directory, *, resume=False, embedd
     request = {'atoms': atoms, 'settings': asdict(config), 'carriers': settings['carriers'],
                'environment': settings['environment'], 'opt_maxsteps': settings['opt-maxsteps'],
                'versions': _versions(), 'implementation_sha256': file_hash(__file__)}
+    preopt = preopt_options(settings, embedding)
+    if preopt:
+        request['preoptimization'] = preopt
     frequency = frequency_options(settings)
     if frequency:
         request['frequency'] = frequency
@@ -178,12 +223,14 @@ def calculate_reorganization(atoms, settings, directory, *, resume=False, embedd
     _write_result(output, record)
     started = time.perf_counter()
     try:
-        r0, opt0 = _optimize(atoms, config, 0, directory, settings['opt-maxsteps'], resume=resume, embedding=embedding, frequency=frequency)
+        r0, opt0 = _optimize(atoms, config, 0, directory, settings['opt-maxsteps'], resume=resume,
+                             embedding=embedding, frequency=frequency, preopt=preopt)
         e0r0 = run_single_point(r0, settings, directory/'E0_R0', resume=resume, embedding=embedding)
         record['neutral_optimization'] = opt0
         for carrier in settings['carriers']:
             charge = 1 if carrier == 'hole' else -1
-            rq, optq = _optimize(r0, config, charge, directory, settings['opt-maxsteps'], resume=resume, embedding=embedding, frequency=frequency)
+            rq, optq = _optimize(r0, config, charge, directory, settings['opt-maxsteps'], resume=resume,
+                                 embedding=embedding, frequency=frequency, preopt=preopt)
             eqr0 = run_single_point(r0, settings, directory/f'{carrier}_Eq_R0', resume=resume, charge=charge, spin=1, embedding=embedding)
             eqrq = run_single_point(rq, settings, directory/f'{carrier}_Eq_Rq', resume=resume, charge=charge, spin=1, embedding=embedding)
             e0rq = run_single_point(rq, settings, directory/f'{carrier}_E0_Rq', resume=resume, embedding=embedding)

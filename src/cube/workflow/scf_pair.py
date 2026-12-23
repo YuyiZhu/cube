@@ -34,6 +34,9 @@ def calculate_scf_pair(atoms, settings, directory, *, state_a, state_b, resume=F
                'implementation_sha256': {Path(p).name: file_hash(p) for p in (
                    __file__, scf.__file__, reorganization.__file__, embedding_module.__file__, minimum_modes.__file__)},
                'algebra_sha256': file_hash(core.__file__)}
+    preopt = reorganization.preopt_options(settings, embedding)
+    if preopt:
+        request['preoptimization'] = preopt
     frequency = reorganization.frequency_options(settings)
     if frequency:
         request['frequency'] = frequency
@@ -47,14 +50,14 @@ def calculate_scf_pair(atoms, settings, directory, *, state_a, state_b, resume=F
                 if not (directory/name).is_file() or file_hash(directory/name) != digest:
                     raise ValueError(f'cannot resume: state-pair output changed: {name}')
             return {**old, 'reused': True}
-        if not frequency:
+        if not (frequency or preopt):
             raise ValueError('existing incomplete SCF state-pair job; use a fresh output directory')
     elif directory.exists() and any(directory.iterdir()):
         raise ValueError(f'untracked state-pair outputs in {directory}')
     record = {'schema': 'wren-scf-pair-1', 'method': '4-points', 'status': 'running', 'fingerprint': key,
               'input': request, 'environment': settings['environment'], 'reused': False}
     directory.mkdir(parents=True, exist_ok=True)
-    if frequency and resume and output.is_file():
+    if (frequency or preopt) and resume and output.is_file():
         _write_result(output, record)
     else:
         with output.open('x') as initial:
@@ -66,7 +69,8 @@ def calculate_scf_pair(atoms, settings, directory, *, state_a, state_b, resume=F
         for k, state in states.items():
             geometries[k], optimization[k] = reorganization._optimize(
                 geometries.get('a', atoms), config, state.charge, directory, settings['opt-maxsteps'],
-                spin=state.multiplicity - 1, label='state_'+k, resume=resume, embedding=embedding, frequency=frequency)
+                spin=state.multiplicity - 1, label='state_'+k, resume=resume, embedding=embedding,
+                frequency=frequency, preopt=preopt)
         points = {}
         for sector, geometry in (('a','a'), ('b','a'), ('b','b'), ('a','b')):
             state = states[sector]

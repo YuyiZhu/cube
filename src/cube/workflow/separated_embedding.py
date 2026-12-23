@@ -219,7 +219,8 @@ def read_separated_embedding(coordinates, topology, forcefield=None):
                   'qm_molecule_id': target[0], 'qm_image': target[1],
                   'qm_atom_ids': [p.atom_id for p in qm], 'mm_atom_ids': [p.atom_id for p in mm],
                   'selection': 'all explicitly labeled MM atoms in input coordinates'}
-    environment = FrozenMM(tuple(p.xyz for p in mm), tuple(records[p.atom_id]['charge'] for p in mm), provenance)
+    environment = FrozenMM(tuple(p.xyz for p in mm), tuple(records[p.atom_id]['charge'] for p in mm),
+                           provenance, elements=tuple(p.element for p in mm))
     environment.validate_qm(atoms)
     if forcefield is not None:
         lj = _lj(_read_json(raw['forcefield']), [records[p.atom_id]['ff_type'] for p in qm],

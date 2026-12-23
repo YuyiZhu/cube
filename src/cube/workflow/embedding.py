@@ -20,6 +20,9 @@ class FrozenMM:
     charges_e: tuple
     provenance: dict
     vdw: object = None
+    # Used for xTB chemical hardness only. The target point-charge/LJ model
+    # and its fingerprint are independent of these element labels.
+    elements: tuple = ()
 
     def __post_init__(self):
         coordinates = np.asarray(self.coordinates_angstrom, dtype=float)
@@ -31,6 +34,9 @@ class FrozenMM:
         # Own immutable coordinates/charges even when the caller supplies arrays.
         object.__setattr__(self, 'coordinates_angstrom', tuple(tuple(map(float, r)) for r in coordinates))
         object.__setattr__(self, 'charges_e', tuple(map(float, charges)))
+        object.__setattr__(self, 'elements', tuple(self.elements))
+        if self.elements and len(self.elements) != len(charges):
+            raise ValueError('MM element count differs from frozen charge/site count')
         if self.vdw is not None and len(self.vdw.mm_types) != len(charges):
             raise ValueError('LJ MM type count differs from frozen charge/site count')
 
@@ -272,7 +278,7 @@ def cluster_from_frame(frame, record, cutoff):
     provenance = {**sites['provenance'], 'molecular_images': [
         {k:v for k,v in image.items() if k != 'molecule_id'}
         for image in sites['provenance']['molecular_images']]}
-    return FrozenMM(sites['coordinates_angstrom'], sites['charges_e'], provenance)
+    return FrozenMM(sites['coordinates_angstrom'], sites['charges_e'], provenance, elements=sites['elements'])
 
 
 def snapshot(environment, filename):

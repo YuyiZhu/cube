@@ -1,0 +1,29 @@
+# 冻结 Na⁺，仅优化水分子。示例力场仅用于验证流程。
+$reorganization-energy
+do = 1
+coordinates = separated/coordinates.extxyz
+topology = separated/topology.json
+forcefield = separated/forcefield.json
+environment = qmmm
+electrostatics = point-charge
+mm-frozen = true
+mm-vdw = forcefield
+re-method = 4-points
+state-a = {name="neutral", charge=0, multiplicity=1, solver="scf", root=0}
+state-b = {name="anion", charge=-1, multiplicity=2, solver="scf", root=0}
+qc-engine = pyscf
+method = b3lyp
+basis-set = 6-31G(d)
+auxbasis = def2-universal-jkfit
+threads = 1
+grid-level = 2
+conv-tol = 1e-8
+opt-maxsteps = 100
+preopt-method = gfn2-xtb
+preopt-hessian = true
+preopt-maxsteps = 100
+preopt-accuracy = 0.001
+preopt-max-cycle = 300
+preopt-threads = 1
+output = ../../build/reorganization/preopt
+$end

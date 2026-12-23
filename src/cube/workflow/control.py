@@ -17,6 +17,8 @@ from cube.dos.control import FIELDS as DOS_FIELDS
 
 COMMON = {'do', 'qc-engine', 'method', 'basis-set', 'auxbasis', 'threads', 'grid-level',
           'conv-tol', 'max-cycle', 'max-memory-mb', 'input', 'output'}
+PREOPT_FIELDS = {'preopt-hessian', 'preopt-reproject', 'preopt-maxsteps', 'preopt-accuracy',
+                 'preopt-max-cycle', 'preopt-threads'}
 ALLOWED = {
     resources.SECTION: resources.FIELDS,
     DOS: DOS_FIELDS,
@@ -33,7 +35,8 @@ ALLOWED = {
     'two-mol': COMMON | {'dimers', 'gpu-count', 'cpu-cores', 'transfer-integrals-method', 'carriers',
                          'assume-equivalent', 'use-qmmm', 'moo-scale-hole-ev', 'moo-scale-electron-ev',
                          'method-data-dir'},
-    'reorganization-energy': COMMON | {'gpu-count', 'molecules', 'xyz', 're-method', 'environment', 'carriers', 'opt-maxsteps',
+    'reorganization-energy': COMMON | PREOPT_FIELDS | {'preopt-method', 'gpu-count', 'molecules', 'xyz', 're-method',
+                                      'environment', 'carriers', 'opt-maxsteps',
                                       'frequency-mode', 'frequency-step-bohr', 'imaginary-step-angstrom', 'imaginary-max-rounds',
                                       'mm-source', 'mm-charges', 'mm-cutoff', 'mm-frozen',
                                       'mm-vdw', 'mm-vdw-file', 'gmx-executable', 'energy-source',
@@ -98,6 +101,32 @@ def _boolean(value, name):
     if value.lower() not in ('true', 'false'):
         raise ValueError(f'{name} must be true or false')
     return value.lower() == 'true'
+
+
+def _preoptimization(s, threads, adapter):
+    method = s.get('preopt-method', 'off').lower()
+    if method == 'off':
+        if PREOPT_FIELDS.intersection(s):
+            raise ValueError('preopt settings require preopt-method=gfn2-xtb')
+        return {}
+    if method != 'gfn2-xtb':
+        raise ValueError('preopt-method must be off or gfn2-xtb')
+    if adapter == 'tda':
+        raise ValueError('preopt-method=gfn2-xtb requires ground-state SCF surfaces, not TDA')
+    workers = _integer(s.get('preopt-threads', str(threads)), 'preopt-threads')
+    if workers > threads:
+        raise ValueError('preopt-threads cannot exceed threads')
+    accuracy = _positive(s.get('preopt-accuracy', '0.001'), 'preopt-accuracy')
+    if not 1e-4 <= accuracy <= 1000:
+        raise ValueError('preopt-accuracy must be between 0.0001 and 1000')
+    hessian = _boolean(s.get('preopt-hessian', 'true'), 'preopt-hessian')
+    reproject = _boolean(s.get('preopt-reproject', 'false'), 'preopt-reproject')
+    if reproject and not hessian:
+        raise ValueError('preopt-reproject=true requires preopt-hessian=true')
+    return {'preopt-method': method, 'preopt-hessian': hessian, 'preopt-reproject': reproject,
+            'preopt-threads': workers, 'preopt-accuracy': accuracy,
+            'preopt-maxsteps': _integer(s.get('preopt-maxsteps', '100'), 'preopt-maxsteps'),
+            'preopt-max-cycle': _integer(s.get('preopt-max-cycle', '300'), 'preopt-max-cycle')}
 
 
 def resolve_path(value, base, name, *, required_file=False):
@@ -552,6 +581,7 @@ def load_input(filename='input', *, only=None):
             n['environment'] = s.get('environment', 'vacuum').lower()
             n['re-method'] = s.get('re-method', '4-points').lower()
             n['opt-maxsteps'] = _integer(s.get('opt-maxsteps', '100'), 'opt-maxsteps')
+            n.update(_preoptimization(s, n['threads'], adapter))
             mode = s.get('frequency-mode', 'off').lower()
             if mode not in ('off', 'check', 'repair'):
                 raise ValueError('frequency-mode must be off, check or repair')
