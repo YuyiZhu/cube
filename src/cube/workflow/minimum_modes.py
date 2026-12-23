@@ -258,7 +258,7 @@ def verify_minimum(initial, evaluate, relax, path, options, frozen_mm, identity,
 
 
 def optimize_with_checks(mol, sample, directory, label, maxsteps, frozen_mm, options, identity,
-                         electronic_anchor=None, *, initial_hessian=None):
+                         electronic_anchor=None, *, initial_hessian=None, driver=None):
     """Drive geomeTRIC and keep displaced Hessian samples out of the optimization trace."""
     from pyscf.geomopt import as_pyscf_method, geometric_solver
 
@@ -282,8 +282,11 @@ def optimize_with_checks(mol, sample, directory, label, maxsteps, frozen_mm, opt
             kwargs.update(hess_data=initial_hessian.tolist(), frequency=False)
         if tight:
             kwargs['convergence_set'] = 'GAU_TIGHT'
-        converged, optimized = geometric_solver.kernel(as_pyscf_method(start, callback), maxsteps=maxsteps,
-                                                       assert_convergence=True, **kwargs)
+        method = as_pyscf_method(start, callback)
+        if driver is None:
+            converged, optimized = geometric_solver.kernel(method, maxsteps=maxsteps, assert_convergence=True, **kwargs)
+        else:
+            converged, optimized = driver.relax(method, tag, maxsteps, **kwargs)
         if not converged or not trace:
             raise RuntimeError(f'{label} geometry optimization did not converge in {maxsteps} steps')
         return optimized

@@ -43,14 +43,29 @@ def _conformer_review(reference, preliminary, refined, charges):
     return changes
 
 
+def optimizer_options(settings):
+    name = settings.get('optimizer', 'tric')
+    if name == 'tric' and 'gediis-history' not in settings:
+        return {'name': name}
+    history = settings.get('gediis-history', 6)
+    if name != 'tric-gediis' or not isinstance(history, int) or not 2 <= history <= 8:
+        raise ValueError('invalid target optimizer or GEDIIS history length')
+    from importlib.metadata import version
+    from . import gediis
+    return dict(name=name, history=history, geometric=version('geometric'),
+                implementation_sha256=file_hash(gediis.__file__))
+
+
 def _optimize(atoms, config, charge, directory, maxsteps, *, resume=False, embedding=None, spin=None,
-              label=None, frequency=None, preopt=None):
+              label=None, frequency=None, preopt=None, optimizer=None):
     if spin is None:
         spin = 0 if charge == 0 else 1
     if label is None:
         label = 'neutral' if charge == 0 else ('cation' if charge > 0 else 'anion')
     from . import scf, minimum_modes, embedding as embedding_module
+    optimizer = optimizer or {'name': 'tric'}
     key = fingerprint({'atoms': atoms, 'config': asdict(config), 'charge': charge, 'spin_2s': spin, 'maxsteps': maxsteps, 'frequency': frequency,
+                       'optimizer': optimizer,
                        'embedding_fingerprint': embedding.fingerprint if embedding else None, 'preoptimization': preopt,
                        'implementation_sha256': {p: file_hash(p) for p in (
                            __file__, scf.__file__, embedding_module.__file__, minimum_modes.__file__)}})
@@ -126,9 +141,13 @@ def _optimize(atoms, config, charge, directory, maxsteps, *, resume=False, embed
             initial_hessian, sample, info = prepare_step(mf.mol, evaluate, initial_hessian, gradient)
             preliminary['hessian_projection'] = info
             print(f"cube: {directory.name}/{label} initial Hessian {info['action']}", flush=True)
+        driver = None
+        if optimizer['name'] == 'tric-gediis':
+            from .gediis import Driver
+            driver = Driver(optimizer['history'], directory/f'{label}.gediis.json')
         optimized, trace, verification = optimize_with_checks(
             mf.mol, sample, directory, label, maxsteps, embedding is not None, frequency, key,
-            initial_hessian=initial_hessian)
+            initial_hessian=initial_hessian, driver=driver)
         xyz = optimized.atom_coords(unit='Angstrom')
         result = [(optimized.atom_symbol(i), tuple(map(float, xyz[i]))) for i in range(optimized.natm)]
         environment_name = 'vacuum' if embedding is None else 'frozen-MM electrostatic QM/MM'
@@ -141,6 +160,10 @@ def _optimize(atoms, config, charge, directory, maxsteps, *, resume=False, embed
             details.update(mm_frozen=True, embedding_fingerprint=embedding.fingerprint,
                            optimized_region='QM_atoms_only', qm_mm_gradient_verified=True)
         suffixes = ['.trace.json', '.optimized.xyz']
+        details['optimizer'] = optimizer['name']
+        if driver is not None:
+            details['gediis'] = driver.summary()
+            suffixes.append('.gediis.json')
         if preliminary:
             details['preoptimization'] = preliminary
             details['target_elapsed_seconds'] = time.perf_counter() - target_start
@@ -187,6 +210,7 @@ def calculate_reorganization(atoms, settings, directory, *, resume=False, embedd
     request = {'atoms': atoms, 'settings': asdict(config), 'carriers': settings['carriers'],
                'environment': settings['environment'], 'opt_maxsteps': settings['opt-maxsteps'],
                'versions': _versions(), 'implementation_sha256': file_hash(__file__)}
+    request['optimizer'] = optimizer_options(settings)
     preopt = preopt_options(settings, embedding)
     if preopt:
         request['preoptimization'] = preopt
@@ -224,13 +248,13 @@ def calculate_reorganization(atoms, settings, directory, *, resume=False, embedd
     started = time.perf_counter()
     try:
         r0, opt0 = _optimize(atoms, config, 0, directory, settings['opt-maxsteps'], resume=resume,
-                             embedding=embedding, frequency=frequency, preopt=preopt)
+                             embedding=embedding, frequency=frequency, preopt=preopt, optimizer=request['optimizer'])
         e0r0 = run_single_point(r0, settings, directory/'E0_R0', resume=resume, embedding=embedding)
         record['neutral_optimization'] = opt0
         for carrier in settings['carriers']:
             charge = 1 if carrier == 'hole' else -1
             rq, optq = _optimize(r0, config, charge, directory, settings['opt-maxsteps'], resume=resume,
-                                 embedding=embedding, frequency=frequency, preopt=preopt)
+                                 embedding=embedding, frequency=frequency, preopt=preopt, optimizer=request['optimizer'])
             eqr0 = run_single_point(r0, settings, directory/f'{carrier}_Eq_R0', resume=resume, charge=charge, spin=1, embedding=embedding)
             eqrq = run_single_point(rq, settings, directory/f'{carrier}_Eq_Rq', resume=resume, charge=charge, spin=1, embedding=embedding)
             e0rq = run_single_point(rq, settings, directory/f'{carrier}_E0_Rq', resume=resume, embedding=embedding)

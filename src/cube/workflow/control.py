@@ -35,7 +35,8 @@ ALLOWED = {
     'two-mol': COMMON | {'dimers', 'gpu-count', 'cpu-cores', 'transfer-integrals-method', 'carriers',
                          'assume-equivalent', 'use-qmmm', 'moo-scale-hole-ev', 'moo-scale-electron-ev',
                          'method-data-dir'},
-    'reorganization-energy': COMMON | PREOPT_FIELDS | {'preopt-method', 'gpu-count', 'molecules', 'xyz', 're-method',
+    'reorganization-energy': COMMON | PREOPT_FIELDS | {'preopt-method', 'optimizer', 'gediis-history',
+                                      'gpu-count', 'molecules', 'xyz', 're-method',
                                       'environment', 'carriers', 'opt-maxsteps',
                                       'frequency-mode', 'frequency-step-bohr', 'imaginary-step-angstrom', 'imaginary-max-rounds',
                                       'mm-source', 'mm-charges', 'mm-cutoff', 'mm-frozen',
@@ -582,6 +583,18 @@ def load_input(filename='input', *, only=None):
             n['re-method'] = s.get('re-method', '4-points').lower()
             n['opt-maxsteps'] = _integer(s.get('opt-maxsteps', '100'), 'opt-maxsteps')
             n.update(_preoptimization(s, n['threads'], adapter))
+            optimizer = s.get('optimizer', 'tric').lower()
+            if optimizer == 'tric-gediis':
+                if adapter == 'tda':
+                    raise ValueError('optimizer=tric-gediis requires ground-state SCF surfaces')
+                history = _integer(s.get('gediis-history', '6'), 'gediis-history')
+                if not 2 <= history <= 8:
+                    raise ValueError('gediis-history must be between 2 and 8')
+                n.update({'optimizer': optimizer, 'gediis-history': history})
+            elif optimizer != 'tric':
+                raise ValueError('optimizer must be tric or tric-gediis')
+            elif 'gediis-history' in s:
+                raise ValueError('gediis-history requires optimizer=tric-gediis')
             mode = s.get('frequency-mode', 'off').lower()
             if mode not in ('off', 'check', 'repair'):
                 raise ValueError('frequency-mode must be off, check or repair')

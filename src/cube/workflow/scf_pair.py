@@ -34,6 +34,7 @@ def calculate_scf_pair(atoms, settings, directory, *, state_a, state_b, resume=F
                'implementation_sha256': {Path(p).name: file_hash(p) for p in (
                    __file__, scf.__file__, reorganization.__file__, embedding_module.__file__, minimum_modes.__file__)},
                'algebra_sha256': file_hash(core.__file__)}
+    request['optimizer'] = reorganization.optimizer_options(settings)
     preopt = reorganization.preopt_options(settings, embedding)
     if preopt:
         request['preoptimization'] = preopt
@@ -70,7 +71,7 @@ def calculate_scf_pair(atoms, settings, directory, *, state_a, state_b, resume=F
             geometries[k], optimization[k] = reorganization._optimize(
                 geometries.get('a', atoms), config, state.charge, directory, settings['opt-maxsteps'],
                 spin=state.multiplicity - 1, label='state_'+k, resume=resume, embedding=embedding,
-                frequency=frequency, preopt=preopt)
+                frequency=frequency, preopt=preopt, optimizer=request['optimizer'])
         points = {}
         for sector, geometry in (('a','a'), ('b','a'), ('b','b'), ('a','b')):
             state = states[sector]

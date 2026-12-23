@@ -187,6 +187,8 @@ max-memory-mb = 24000          # 单个 PySCF 进程的主机内存预算，单�
 re-method = 4-points           # 四点法在 A、B 两态的平衡几何上分别评价两种电子态。另有 vertical-gradient 和 linear-response 数据分析。
 carriers = hole,electron       # 用中性与阳离子/阴离子态计算两种载流子的重组能。显式指定 state-a 与 state-b 时移除此简写。
 opt-maxsteps = 100             # 每次几何优化的最大步数，默认 100；四点法分别优化两个电子态。
+optimizer = tric               # 默认 tric，目标几何优化使用 geomeTRIC 的 TRIC 和 BFGS。基态 SCF 可用 tric-gediis 加入历史混合。
+# gediis-history = 6           # 仅用于 tric-gediis。每个态独立保留最近 2 至 8 个已接受点，默认 6。预优化算法不变。
 preopt-method = gfn2-xtb       # CPU 半经验预优化，支持真空和冻结 MM 的基态四点法。省略或设为 off 时直接用目标方法优化。
 # 对比起始构型与两次优化的结果。若提示可能成键、断键或重原子扭转过大，使用重组能前请检查对应的 XYZ 文件。
 # preopt-hessian = true        # 默认 true，向目标优化器传递构型和近似 Hessian。false 仅传构型。该矩阵不用于验频。

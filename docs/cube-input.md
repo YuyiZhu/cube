@@ -212,6 +212,40 @@ lambda = [Eq(R0) - Eq(Rq)] + [E0(Rq) - E0(R0)]
 
 MD 瞬时坐标只作为优化起点。geomeTRIC 在 CPU 控制优化；GPU 模式的每步能量/梯度来自 GPU4PySCF，并明确传回优化器。默认 `opt-maxsteps = 100`；SCF 或优化不收敛时不报告成功的重组能。保存优化 XYZ、逐步坐标/梯度、四个 Hartree 能量、两项松弛能及 eV 总和，另记录开壳层自旋平方。负松弛项超出 1e-5 eV 容差时拒绝给出成功结果，不取绝对值掩盖问题。未执行频率分析来证明所得驻点一定是全局极小值。
 
+## 目标几何优化器
+
+省略 `optimizer` 或写 `optimizer = tric` 时，Cube 继续使用 geomeTRIC 的 TRIC 坐标和 BFGS 更新。对于真空或冻结 MM 的基态四点法，可以在 `$reorganization-energy` 中开启 GEDIIS。载流子和显式指定的两个 SCF 态均支持，TDA 态和外部能量分析不支持。下列设置将历史混合与 xTB 预优化结合使用。
+
+```text
+optimizer = tric-gediis
+gediis-history = 6
+preopt-method = gfn2-xtb
+preopt-hessian = true
+preopt-reproject = true
+```
+
+`gediis-history` 仅在选择 `tric-gediis` 时可用，默认 6，范围为 2 至 8。也可以单独开启 GEDIIS，省略所有 `preopt-*` 参数，此时 geomeTRIC 生成初始 Hessian。比较两种优化器时应保持预优化参数不变，将对照组改为 `optimizer = tric` 并删除 `gediis-history`。两组使用独立的输出目录。切换优化器或改变历史长度后，原有目标优化结果不能跨配置续算。
+
+### 每一步如何选择
+
+Cube 在目标精修阶段将最近接受的构型表示为相对当前点的 [TRIC 内坐标](https://doi.org/10.1063/1.4952956) 位移，处理二面角在 ±π 处的跨界。按 [Li 和 Frisch 的 GEDIIS 方法](https://doi.org/10.1021/ct050275a)构造能量插值。令 `qᵢ` 为位移，`gᵢ` 为同一坐标系下的能量梯度，`Eᵢ` 为目标方法总能量。冻结 MM 时，能量和梯度包括指定的环境贡献。
+
+```text
+Bᵢⱼ = (qᵢ − qⱼ) · (gᵢ − gⱼ)
+minimize  cᵀE − ½ cᵀBc      Σ cᵢ = 1,  cᵢ ≥ 0
+Δq = Σ cᵢ qᵢ − H⁻¹ Σ cᵢ gᵢ
+```
+
+Cube 枚举小规模单纯形的各个面求解系数，并用当前 BFGS 矩阵解线性方程。候选步必须沿当前梯度下降，二次模型预测的能量降幅至少达到原步的一半，且反变换后的笛卡尔步长不超出信赖半径。无有效混合、曲率非正或检查失败时采用原步。选择阶段只在 CPU 上做矩阵和坐标运算，选定后才计算该步的目标能量与梯度。[geomeTRIC](https://geometric.readthedocs.io/en/latest/how-it-works.html) 负责接受或拒绝步长、更新 Hessian 和判断收敛。被拒绝的步仍耗费一次能量和梯度计算。
+
+每个电荷态、每次虚频修复都从空历史开始，拒步或重建坐标系后清空历史。预优化算法和四点单点能计算均保持原样。xTB 的近似 Hessian 仅用于每个态的首次精修。
+
+### 判断是否节省时间
+
+查看每个态的 `*.optimization.json` 文件。字段 `optimization.evaluations` 给出目标梯度调用次数，`optimization.gediis` 汇总提议、接受的混合步和拒步。对应的 `*.gediis.json` 逐步给出历史权重、步长、采用的方法、回退原因及接受状态。权重按时间从旧到新排列。首次求值发生在第一个提议步之前。
+
+对于同时计算空穴和电子的载流子任务，用 `reorganization.json` 的 `elapsed_seconds` 比较三态优化与 7 个单点的总时间。还应核对两种载流子的重组能、终态梯度和在相同 MM 参考系下的 QM 构型，留意 `conformer_review`。混合步数多不保证总时间更短。
+
 ## GFN2-xTB 预优化
 
 需要减少大基组几何优化的梯度计算次数时，在已有的 `$reorganization-energy` 段中加入以下参数。根目录 [input](../input) 已启用这条路径。旧输入省略 `preopt-method` 时直接用目标方法优化。
